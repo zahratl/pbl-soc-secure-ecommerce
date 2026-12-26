@@ -44,6 +44,8 @@ def current_month_bounds():
 
 
 def order_status(order):
+    if order.payment_status == 'pending' and order.transfer:
+        return order.transfer.label, 'warning'
     if order.payment_status != 'paid':
         return {
             'initiating': 'Menyiapkan Pembayaran',

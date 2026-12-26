@@ -66,3 +66,11 @@ app/static/uploads/
 
 *.tar
 *.tar.gz
+
+# Cadangan, kredensial dan paket distribusi
+*.pfx
+*.p12
+*.crt
+*.zip
+*.patch
+*.bak

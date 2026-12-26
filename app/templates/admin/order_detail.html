@@ -399,12 +399,17 @@
                 {% for payment in payments %}
                 <div class="order-payment-entry">
                     <strong>Transaksi #{{ payment.id }}</strong>
+                    {% if payment.payment_type == 'manual_transfer' %}
+                    <small>Transfer manual · {{ order.transfer.label }}</small>
+                    <a class="d-block small" href="{{ url_for('admin.transfers', state=order.transfer.state, number=order.order_number) }}">Lihat verifikasi</a>
+                    {% else %}
                     <small>Status Midtrans: {{ payment.transaction_status }}</small>
                     <small>
                         Metode: {{ payment.payment_type or payment.selected_channel or '-' }}
                         {{ '(' ~ payment.bank|upper ~ ')' if payment.bank else '' }}
                     </small>
                     <small>ID Midtrans: {{ payment.midtrans_transaction_id or '-' }}</small>
+                    {% endif %}
                     <small>Nominal: {{ rupiah(payment.gross_amount) }}</small>
                     <small>Verifikasi: {{ format_date(payment.verified_at) }}</small>
                 </div>

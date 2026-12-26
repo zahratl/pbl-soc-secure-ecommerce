@@ -15,6 +15,7 @@ from flask import (
 from flask_login import current_user, login_required
 from flask_wtf import FlaskForm
 from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import selectinload
 
 from app.extensions import db
 from app.models.customer_address import CustomerAddress
@@ -93,6 +94,8 @@ def _order_date(value):
 
 
 def _order_payment_view(order):
+    if order.payment_status == 'pending' and order.transfer:
+        return order.transfer.label, 'failed' if order.transfer.state == 'rejected' else 'pending'
     states = {
         'initiating': ('Membuat Pembayaran', 'pending'),
         'pending': ('Menunggu Pembayaran', 'pending'),
@@ -124,6 +127,7 @@ def _order_fulfillment_view(order):
 
 def _payment_method_view(payment):
     names = {
+        'manual_transfer': 'Transfer manual',
         'bank_transfer': 'Bank Virtual Account',
         'gopay': 'GoPay',
         'qris': 'QRIS',
@@ -145,6 +149,9 @@ def _payment_transaction_view(payment):
     statuses = {
         'initiating': ('Membuat Pembayaran', 'pending'),
         'pending': ('Pending', 'pending'),
+        'review': ('Menunggu verifikasi', 'pending'),
+        'approved': ('Disetujui', 'success'),
+        'rejected': ('Bukti ditolak', 'failed'),
         'settlement': ('Settlement', 'success'),
         'capture': ('Capture', 'success'),
         'authorize': ('Authorize', 'pending'),
@@ -180,6 +187,9 @@ def orders_index():
             ('', 'Semua Status'),
             ('initiating', 'Membuat Pembayaran'),
             ('pending', 'Pending'),
+            ('review', 'Menunggu verifikasi'),
+            ('rejected', 'Bukti ditolak'),
+            ('approved', 'Disetujui'),
             ('settlement', 'Settlement'),
             ('capture', 'Capture'),
             ('token_error', 'Token Error'),
@@ -195,7 +205,7 @@ def orders_index():
     if view not in filters or status not in {value for value, _ in filters[view]}:
         abort(400)
 
-    all_orders = Order.query.order_by(Order.id.desc()).all()
+    all_orders = Order.query.options(selectinload(Order.transfer)).order_by(Order.id.desc()).all()
     all_transactions = PaymentTransaction.query.order_by(PaymentTransaction.id.desc()).all()
 
     metrics = [

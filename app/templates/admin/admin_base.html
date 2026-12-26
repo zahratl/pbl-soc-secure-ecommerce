@@ -153,6 +153,12 @@
                         </a>
                     </li>
 
+                    <li>
+                        <a href="{{ url_for('admin.transfers') }}" class="admin-nav-link {{ 'active' if request.endpoint == 'admin.transfers' else '' }}">
+                            <i class="bi bi-receipt"></i> Verifikasi Pembayaran
+                        </a>
+                    </li>
+
                     <!-- Manajemen Akun -->
                     <li>
                         <a href="{{ url_for('admin.users_index') }}" class="admin-nav-link {{ 'active' if (request.endpoint or '').startswith('admin.user') else '' }}">

@@ -409,7 +409,7 @@
 
                                 <div class="kwp-order-badges">
                                     <span class="kwp-status {{ 'paid' if order.payment_status == 'paid' else 'failed' if order.payment_status in ['failed','expired','canceled','token_error'] else 'pending' }}">
-                                        {{ order_payment_label(order.payment_status) }}
+                                        {{ order.transfer.label if order.transfer else order_payment_label(order.payment_status) }}
                                     </span>
                                     <span class="kwp-status {{ 'completed' if order_stage == 'completed' else '' }}">
                                         {{ order_delivery_label(order) }}
@@ -417,6 +417,15 @@
                                 </div>
                             </div>
 
+                            {% if order.transfer %}
+                            <div class="px-3 py-2 small">
+                                <a style="color:#810100;font-weight:700" href="{{ url_for('cart.transfer_detail', number=order.order_number) }}">
+                                    {{ 'Unggah bukti bayar' if order.transfer.state == 'awaiting' else 'Unggah ulang bukti' if order.transfer.state == 'rejected' else 'Lihat bukti bayar' }}
+                                    <i class="bi bi-arrow-right"></i>
+                                </a>
+                                {% if order.transfer.reason %}<p class="text-danger mt-2 text-break">{{ order.transfer.reason }}</p>{% endif %}
+                            </div>
+                            {% endif %}
                             <div class="kwp-order-body">
                                 {% for item in order.items %}
                                 {% set photo = item.image_path or '' %}
@@ -525,7 +534,7 @@
                                     </p>
                                     <p>
                                         <strong>Pembayaran:</strong>
-                                        {{ order_payment_label(order.payment_status) }}
+                                        {{ order.transfer.label if order.transfer else order_payment_label(order.payment_status) }}
                                         {% if order.paid_at %} · {{ format_date(order.paid_at) }}{% endif %}
                                     </p>
                                     {% if shipment and shipment.completed_at %}

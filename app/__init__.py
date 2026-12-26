@@ -15,11 +15,12 @@ from app.models.payment import PaymentTransaction
 from app.models.product import Product, ProductVariant
 from app.models.user import User
 from app.models.wishlist import WishlistItem
+from app.services.lab_database import configure_mysql, install_tls_check, check_schema
 from app.services.audit_logger import log_security_event, setup_audit_logger
 from app.services.customer_encryption_reader import read_customer_private
 
 
-def create_app(config_mode=None):
+def create_app(config_mode=None, *, local_db=None):
     app = Flask(__name__)
 
     if config_mode == 'testing':
@@ -38,8 +39,32 @@ def create_app(config_mode=None):
     if proxy_count > 0:
         app.wsgi_app = ProxyFix(app.wsgi_app, x_for=proxy_count, x_proto=proxy_count)
 
+    local = config_mode == 'local'
+    if local:
+        if os.environ.get('FLASK_ENV') != 'development' or not local_db or not app.secret_key:
+            raise RuntimeError('Jalankan mode lokal melalui python -m scripts.lokal.')
+        from sqlalchemy.engine import URL
+        app.config.update(
+            LOCAL_SQLITE=True,
+            TRUSTED_HOSTS=['localhost', '127.0.0.1'],
+            SQLALCHEMY_DATABASE_URI=URL.create('sqlite', database=str(local_db)),
+            SQLALCHEMY_ENGINE_OPTIONS={'hide_parameters': True},
+        )
+    elif not app.testing:
+        configure_mysql(app)
+
     # Extensions
     db.init_app(app)
+    if not app.testing:
+        with app.app_context():
+            if local:
+                from sqlalchemy import event
+
+                @event.listens_for(db.engine, 'connect')
+                def enable_foreign_keys(connection, _record):
+                    connection.execute('PRAGMA foreign_keys=ON')
+            else:
+                install_tls_check()
     app.add_template_global(read_customer_private, name='private_field')
     login_manager.init_app(app)
     csrf.init_app(app)
@@ -75,6 +100,8 @@ def create_app(config_mode=None):
     from app.blueprints.customer.routes import customer_bp
     from app.blueprints.admin.routes import admin_bp
     from app.blueprints.errors.handlers import errors_bp
+    from app.blueprints.cart import transfer as customer_transfer
+    from app.blueprints.admin import transfer as admin_transfer
 
     app.register_blueprint(shop_bp, url_prefix='/')
     app.register_blueprint(auth_bp, url_prefix='/auth')
@@ -164,8 +191,13 @@ def create_app(config_mode=None):
 
     # Hindari membuat tabel otomatis pada deployment
     with app.app_context():
-        if os.environ.get('KURO_SKIP_CREATE_ALL') != '1':
+        if local:
             db.create_all()
+            check_schema()
+        elif app.testing and os.environ.get('KURO_SKIP_CREATE_ALL') != '1':
+            db.create_all()
+        elif not app.testing and config_mode != 'maintenance':
+            check_schema()
 
     @app.after_request
     def set_security_headers(response):

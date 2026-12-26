@@ -24,6 +24,7 @@ from app.models.payment import PaymentTransaction
 from app.models.product import Product, ProductVariant
 from app.models.shipment import OrderShipment
 from app.models.wishlist import WishlistItem
+from app.services.manual_transfer import destination
 from app.services.audit_logger import log_security_event
 from app.services.customer_encryption_reader import read_customer_private
 
@@ -125,12 +126,14 @@ def selected_cart_ids(raw, required=False):
     return ids
 
 
-def checkout_items(selected_ids=None):
+def checkout_items(selected_ids=None, *, lock=False):
     query = CartItem.query.filter_by(user_id=current_user.id)
 
     if selected_ids is not None:
         query = query.filter(CartItem.id.in_(selected_ids))
 
+    if lock:
+        query = query.with_for_update()
     records = query.order_by(CartItem.id.desc()).all()
 
     if not records or (
@@ -293,7 +296,7 @@ def order_age_seconds(order):
     return (datetime.now(timezone.utc) - created_at).total_seconds()
 
 
-def build_order(items, address, total, fingerprint):
+def stage_order(items, address, total, fingerprint):
     order = Order(
         order_number=(
             f'KW-{datetime.now():%Y%m%d%H%M%S}-'
@@ -342,6 +345,11 @@ def build_order(items, address, total, fingerprint):
         order_id=order.id,
         courier='JNE Express Reguler'
     ))
+    return order, payment
+
+
+def build_order(items, address, total, fingerprint):
+    order, payment = stage_order(items, address, total, fingerprint)
     db.session.commit()
 
     log_security_event(
@@ -1122,6 +1130,7 @@ def checkout():
         'cart/checkout.html',
         items=items,
         subtotal=subtotal,
+        manual_bank=destination(),
         shipping_cost=0,
         grand_total=subtotal,
         address=current_address(),
@@ -1279,7 +1288,7 @@ def create_snap_token():
             data.get('items'),
             required=True
         )
-        items = checkout_items(ids)
+        items = checkout_items(ids, lock=True)
     except ValueError as exc:
         return jsonify({
             'status': 'error',
@@ -1490,7 +1499,7 @@ def payment_status():
 
     payment = latest_order_payment(order)
 
-    if payment is None:
+    if payment is None or payment.payment_type == 'manual_transfer':
         return jsonify({
             'message': 'Data pembayaran belum tersedia.'
         }), 404
@@ -1716,7 +1725,7 @@ def midtrans_notification():
 
     payment = latest_order_payment(order)
 
-    if payment is None:
+    if payment is None or payment.payment_type == 'manual_transfer':
         log_security_event(
             action='PAYMENT_NOTIFICATION_PAYMENT_NOT_FOUND',
             status='WARNING',

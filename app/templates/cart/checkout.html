@@ -1,6 +1,7 @@
 {% extends 'base.html' %}
 {% block title %}Checkout - KURO WEAR{% endblock %}
 {% block content %}
+{% include 'cart/_messages.html' %}
 
 <style>
 .kw-checkout{min-height:70vh;padding:34px 18px 70px;background:#F5F2EB;color:#1A1B22}
@@ -121,6 +122,12 @@
                 <div class="kw-checkout-card">
                     <h2>METODE PEMBAYARAN</h2>
 
+                    {% if config.LOCAL_SQLITE %}
+                    <p class="kw-checkout-muted mt-2 mb-0">
+                        {% if manual_bank %}Transfer manual ke {{ manual_bank.bank }}. Unggah bukti untuk verifikasi admin.
+                        {% else %}Rekening toko belum diatur. Jalankan <code>python -m scripts.lokal rekening</code> dari terminal proyek lalu mulai ulang toko.{% endif %}
+                    </p>
+                    {% else %}
                     <p class="kw-checkout-muted mt-2 mb-0">
                         Pilih metode pembayaran yang tersedia pada langkah berikutnya.
                     </p>
@@ -137,6 +144,7 @@
                         <i class="bi bi-shield-lock me-1"></i>
                         Pembayaran diproses melalui Midtrans.
                     </p>
+                    {% endif %}
                 </div>
             </div>
 
@@ -183,7 +191,28 @@
                     <strong>{{ rupiah(grand_total) }}</strong>
                 </div>
 
-                <button type="button" class="kw-checkout-pay" id="proceedPayment">
+                <form action="{{ url_for('cart.start_transfer') }}" method="post" id="manualForm" class="mt-4">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <input type="hidden" name="items" value="{{ selected_item_ids }}">
+                    <input type="hidden" name="total" value="{{ grand_total }}">
+                    <fieldset class="small">
+                        <legend class="fw-bold small">METODE PEMBAYARAN</legend>
+                        {% if not config.LOCAL_SQLITE %}
+                        <label class="d-block border rounded p-3 mb-2">
+                            <input type="radio" name="method" value="snap" checked> Midtrans
+                            <span class="kw-checkout-muted d-block ms-3">QRIS, GoPay atau virtual account</span>
+                        </label>
+                        {% endif %}
+                        <label class="d-block border rounded p-3">
+                            <input type="radio" name="method" id="manualChoice" value="manual" {% if not manual_bank %}disabled{% elif config.LOCAL_SQLITE %}checked{% endif %}>
+                            Transfer bank manual
+                            <span class="kw-checkout-muted d-block ms-3">
+                                {% if manual_bank %}{{ manual_bank.bank }} · Unggah bukti setelah transfer{% else %}Belum tersedia{% endif %}
+                            </span>
+                        </label>
+                    </fieldset>
+                </form>
+                <button type="button" class="kw-checkout-pay" id="proceedPayment" {% if config.LOCAL_SQLITE and not manual_bank %}disabled{% endif %}>
                     <i class="bi bi-lock-fill me-1"></i>
                     LANJUT KE PEMBAYARAN
                     <i class="bi bi-arrow-right ms-1"></i>
@@ -343,6 +372,10 @@ document.addEventListener('DOMContentLoaded', () => {
             return;
         }
 
+        if (document.getElementById('manualChoice').checked) {
+            document.getElementById('manualForm').requestSubmit();
+            return;
+        }
         const url = new URL(root.dataset.paymentUrl, window.location.origin);
         url.searchParams.set('items', root.dataset.items);
         window.location.assign(url.toString());
