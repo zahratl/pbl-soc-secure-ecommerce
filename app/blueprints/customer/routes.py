@@ -8,6 +8,7 @@ from flask import Blueprint, current_app, flash, redirect, render_template, requ
 from flask_login import current_user, login_required
 from PIL import Image, ImageOps, UnidentifiedImageError
 from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import selectinload
 
 from app.extensions import db
 from app.models.customer_address import CustomerAddress, validate_address
@@ -251,7 +252,7 @@ def my_profile():
 
         return redirect(url_for('customer.my_profile'))
 
-    orders = Order.query.filter_by(user_id=current_user.id).order_by(Order.id.desc()).all()
+    orders = Order.query.options(selectinload(Order.transfer)).filter_by(user_id=current_user.id).order_by(Order.id.desc()).all()
     shipment_rows = OrderShipment.query.filter(OrderShipment.order_id.in_([order.id for order in orders])).all() if orders else []
     shipments = {row.order_id: row for row in shipment_rows}
     fallback_order = orders[0] if orders and address is None else None

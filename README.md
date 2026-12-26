@@ -1,3 +1,5 @@
+> Untuk menjalankan toko di Windows dengan database lokal, ikuti [MULAI-DI-SINI.md](MULAI-DI-SINI.md).
+
 # PBL SOC - Secure E-Commerce Toko Pakaian
 
 Aplikasi e-commerce (Flask + MySQL) yang dipantau SOC berbasis Wazuh.
