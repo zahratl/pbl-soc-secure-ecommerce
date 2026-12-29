@@ -16,14 +16,14 @@ from .routes import _order_date, _rupiah, admin_bp, admin_only
 @admin_only
 def transfers():
     state = request.args.get('state', 'review')
-    if state not in ('all', 'review', 'approved', 'rejected', 'awaiting'):
+    if state not in ('all', 'review', 'approved', 'rejected', 'awaiting', 'expired', 'canceled'):
         abort(400)
     query = ManualTransfer.query.options(joinedload(ManualTransfer.order))
     number = request.args.get('number', '').strip()
     if number:
         query = query.join(Order).filter(Order.order_number == number)
     if state != 'all':
-        query = query.filter_by(state=state)
+        query = query.filter(ManualTransfer.state == state)
     page = query.order_by(ManualTransfer.uploaded_at.desc(), ManualTransfer.order_id.desc()
                           ).paginate(per_page=15)
     return render_template('admin/transfers.html', page=page, state=state,

@@ -1,0 +1,18 @@
+<details class="users-card mb-4 p-3">
+    <summary class="fw-semibold" style="cursor:pointer">Tambah administrator</summary>
+    <form class="row g-3 mt-1" action="{{ url_for('admin.add_administrator') }}" method="post">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <label class="col-md-6">Nama admin baru
+            <input class="form-control mt-1" name="name" required minlength="2" maxlength="100"></label>
+        <label class="col-md-6">Email admin baru
+            <input class="form-control mt-1" name="email" type="email" required maxlength="120"></label>
+        <label class="col-md-6">Kata sandi admin baru
+            <input class="form-control mt-1" name="password" type="password" required minlength="12" maxlength="64" autocomplete="new-password"></label>
+        <label class="col-md-6">Ulangi kata sandi baru
+            <input class="form-control mt-1" name="repeat" type="password" required minlength="12" maxlength="64" autocomplete="new-password"></label>
+        <p class="small text-secondary">Gunakan 12–64 karakter dengan huruf besar, huruf kecil, angka, dan simbol @$!%*?&amp;_-#.</p>
+        <label class="col-md-6">Konfirmasi dengan kata sandi kamu
+            <input class="form-control mt-1" name="owner_password" type="password" autocomplete="current-password" required></label>
+        <div class="col-md-6 align-self-end"><button class="btn btn-dark" type="submit">Buat akun admin</button></div>
+    </form>
+</details>

@@ -45,6 +45,7 @@
 <section class="kw-payment" id="paymentRoot"
     data-create-url="{{ url_for('cart.create_snap_token') }}"
     data-status-url="{{ url_for('cart.payment_status') }}"
+    data-total="{{ grand_total }}"
     data-items="{{ selected_item_ids }}"
     data-order="{{ last_order_id }}"
     data-csrf="{{ csrf_token() }}"
@@ -190,7 +191,7 @@
 
                 <div class="kw-payment-product">
                     <span>Ongkos Kirim</span>
-                    <strong>Rp 0</strong>
+                    <strong>{{ rupiah(shipping_cost) }}</strong>
                 </div>
 
                 <div class="kw-payment-total">
@@ -322,7 +323,7 @@ document.addEventListener('DOMContentLoaded', () => {
                     'X-CSRFToken': root.dataset.csrf
                 },
                 body: JSON.stringify({
-                    items: root.dataset.items
+                    items: root.dataset.items, total: Number(root.dataset.total)
                 })
             });
 

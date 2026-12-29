@@ -47,7 +47,20 @@ def run(action):
     with app.app_context():
         url = db.engine.url
         print(f'Tujuan MySQL/MariaDB = {url.host}:{url.port or 3306}/{url.database}')
-        has_table = check_schema(allow_missing_transfer=True)
+        has_table = check_schema(allow_missing_transfer=True, allow_missing_rates=True)
+        from app.models.shipping_rates import ShippingRates
+        from sqlalchemy import inspect
+        if not inspect(db.engine).has_table('shipping_rates'):
+            if action == 'siapkan-ongkir':
+                if input('Sesudah backup, ketik nama database untuk menambah tabel ongkir: ') != url.database:
+                    raise RuntimeError('Dibatalkan. Nama database berbeda.')
+                ShippingRates.__table__.create(db.engine, checkfirst=True)
+                check_schema(allow_missing_transfer=True)
+                print('Tabel shipping_rates dibuat.')
+            elif action != 'siapkan-transfer':
+                raise RuntimeError('Tabel shipping_rates belum ada. Jalankan siapkan-ongkir dengan akun migrasi.')
+        elif action == 'siapkan-ongkir':
+            print('Tabel shipping_rates sudah ada.')
         print('TLS terverifikasi. Tabel inti dan kolom yang diperlukan tersedia.')
         print('Admin aktif =', User.query.filter_by(role='admin', is_active=True).count())
         print('Transfer manual =', 'rekening diisi' if destination() else 'belum dikonfigurasi')
@@ -57,7 +70,7 @@ def run(action):
             if input('Setelah backup, ketik nama database tujuan untuk membuat tabel transfer: ') != url.database:
                 raise RuntimeError('Dibatalkan. Nama database berbeda.')
             ManualTransfer.__table__.create(db.engine, checkfirst=True)
-            check_schema()
+            check_schema(allow_missing_rates=True)
             print('Tabel manual_transfers dibuat.')
         elif action == 'siapkan-transfer':
             print('Tabel manual_transfers sudah ada. Tidak ada perubahan.')
@@ -83,7 +96,7 @@ def run(action):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=['cek', 'siapkan-transfer', 'admin', 'jalan'])
+    parser.add_argument('action', choices=['cek', 'siapkan-ongkir', 'siapkan-transfer', 'admin', 'jalan'])
     try:
         run(parser.parse_args().action)
     except SQLAlchemyError as exc:

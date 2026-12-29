@@ -248,6 +248,7 @@
                             </div>
 
                             <div class="kpd-actions-right">
+                                {% if not admin_preview %}
                                 <button type="button"
                                         class="kpd-icon-btn"
                                         data-wishlist-product="{{ product.id }}"
@@ -258,6 +259,7 @@
                                         aria-label="Tambah atau hapus Wishlist">
                                     <i class="bi {{ 'bi-heart-fill text-danger' if product.wishlisted else 'bi-heart text-dark' }}"></i>
                                 </button>
+                                {% endif %}
 
                                 <button type="button"
                                         class="kpd-icon-btn"
@@ -268,6 +270,9 @@
                             </div>
                         </div>
 
+                        {% if admin_preview %}
+                        <p class="kpd-help">Pratinjau admin. Gunakan akun pembeli untuk berbelanja.</p>
+                        {% else %}
                         <div class="kpd-buy-actions">
                             <button type="submit"
                                     class="kpd-add-btn"
@@ -290,6 +295,7 @@
                         <p class="kpd-help">
                             Pilih warna, ukuran, dan jumlah sesuai stok sebelum melanjutkan pembelian.
                         </p>
+                    {% endif %}
                     </form>
 
                     <div class="kpd-care">
@@ -601,7 +607,7 @@ document.addEventListener('DOMContentLoaded', () => {
             qtyText.textContent = '1';
         }
 
-        cartButton.disabled = totalStock <= 0;
+        if (cartButton) cartButton.disabled = totalStock <= 0;
 
         if (buyButton) {
             buyButton.disabled = totalStock <= 0;
@@ -657,6 +663,7 @@ document.addEventListener('DOMContentLoaded', () => {
         .addEventListener('click', () => changeQuantity(1));
 
     form.addEventListener('submit', event => {
+        if (!cartButton) { event.preventDefault(); return; }
         const variant = getVariant(selectedColor, selectedSize);
         const quantity = Number(qtyText.textContent);
 

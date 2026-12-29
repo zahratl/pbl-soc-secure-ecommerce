@@ -19,7 +19,7 @@
     <h1>Verifikasi pembayaran</h1>
     <p class="text-secondary">Cocokkan nominal, tanggal, dan rekening tujuan dengan mutasi bank sebelum menyetujui transfer.</p>
     <nav aria-label="Filter status">
-        {% for key, label in [('review','Menunggu verifikasi'), ('approved','Disetujui'), ('rejected','Ditolak'), ('awaiting','Belum diunggah'), ('all','Semua')] %}
+        {% for key, label in [('review','Menunggu verifikasi'), ('approved','Disetujui'), ('rejected','Ditolak'), ('awaiting','Belum diunggah'), ('expired','Kedaluwarsa'), ('canceled','Dibatalkan'), ('all','Semua')] %}
         <a href="{{ url_for('admin.transfers', state=key) }}" {% if key == state %}aria-current="page"{% endif %}>{{ label }}</a>
         {% endfor %}
     </nav>
@@ -45,6 +45,7 @@
             <div>
                 <strong class="fs-5">{{ rupiah(order.total) }}</strong>
                 <p class="mt-2 mb-2">{{ t.bank }} · {{ t.account_number }}<br>{{ t.holder }}</p>
+                {% if proof_deadline(order) %}<p class="small">Batas unggah {{ date_text(proof_deadline(order)) }}</p>{% endif %}
                 {% if t.uploaded_at %}<p class="text-secondary small">Diunggah {{ date_text(t.uploaded_at) }}</p>{% endif %}
                 {% if t.state == 'review' %}
                 <form method="post" action="{{ url_for('admin.transfer_decision', order_id=t.order_id) }}">

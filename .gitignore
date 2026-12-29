@@ -74,3 +74,12 @@ app/static/uploads/
 *.zip
 *.patch
 *.bak
+
+# Kredensial dan alat persiapan lokal
+.cloudflared/
+*.uuid
+akses.json
+kunci-lokal.json
+rekening-lokal.json
+UPDATE-KURO*.py
+SIAPKAN.py

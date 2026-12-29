@@ -11,6 +11,7 @@ load_dotenv(Path(__file__).resolve().parents[1] / '.env', interpolate=False)
 class Config:
     # Konfigurasi utama
     SECRET_KEY = os.environ.get('SECRET_KEY')
+    KURO_OWNER_ID = os.environ.get('KURO_OWNER_ID', '')
     SQLALCHEMY_DATABASE_URI = None
     SQLALCHEMY_TRACK_MODIFICATIONS = False
     RATELIMIT_STORAGE_URI = os.environ.get('RATELIMIT_STORAGE_URI', 'memory://')

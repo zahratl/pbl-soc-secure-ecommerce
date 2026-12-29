@@ -1,15 +1,18 @@
-from flask import abort, flash, redirect, render_template, request, url_for
+from flask import abort, flash, make_response, redirect, render_template, request, url_for
 from flask_login import current_user, login_required
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm.exc import StaleDataError
 
 from app.extensions import db
 from app.models.cart import CartItem
+from app.models.shipping_rates import shipping_fee
 from app.models.manual_transfer import ManualTransfer
 from app.models.order import Order, OrderItem
 from app.services.audit_logger import log_security_event
+from app.services.order_deadlines import WINDOW, deadline
+from app.blueprints.customer.routes import format_date
 from app.services.manual_transfer import destination, normalize_proof, proof_response, set_proof
-from .routes import (cart_bp, checkout_items, current_address, pending_fingerprint,
+from .routes import (cart_bp, checkout_items, current_address, date_as_utc, pending_fingerprint,
                      rupiah, selected_cart_ids, stage_order, utc_now)
 
 
@@ -33,7 +36,7 @@ def start_transfer():
         return redirect(url_for('cart.view_cart'))
 
     address = current_address()
-    total = sum(item['line_total'] for item in items)
+    total = sum(item['line_total'] for item in items) + shipping_fee(address)
     checkout_url = url_for('cart.checkout', items=','.join(map(str, ids)))
     if not address or request.form.get('total', type=int) != total:
         flash('Periksa kembali alamat dan total pesanan sebelum membayar.', 'warning')
@@ -53,6 +56,7 @@ def start_transfer():
     order.payment_status = payment.transaction_status = 'pending'
     payment.payment_type = payment.selected_channel = 'manual_transfer'
     payment.bank = bank['bank']
+    payment.expires_at = utc_now() + WINDOW
     db.session.add(ManualTransfer(order_id=order.id, **bank))
     for item in order.items:
         item.source_cart_item_id = None  # already removed, never touch a future cart
@@ -73,8 +77,14 @@ def start_transfer():
 def transfer_detail(number):
     transfer = own_transfer(number)
     if request.method == 'GET':
-        return render_template('cart/transfer.html', transfer=transfer,
-                               order=transfer.order, rupiah=rupiah)
+        limit = date_as_utc(deadline(transfer.order))
+        seconds = max(0, int((limit - utc_now()).total_seconds())) if limit else None
+        response = make_response(render_template(
+            'cart/transfer.html', transfer=transfer, order=transfer.order,
+            rupiah=rupiah, format_date=format_date, remaining=seconds
+        ))
+        response.headers['Cache-Control'] = 'private, no-store'
+        return response
     if (transfer.state not in ('awaiting', 'rejected')
             or transfer.order.payment_status != 'pending'
             or request.form.get('version', type=int) != transfer.version):

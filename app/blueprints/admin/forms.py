@@ -88,8 +88,8 @@ class ProductForm(FlaskForm):
         validators=[
             InputRequired(),
             NumberRange(
-                min=0,
-                message='Harga tidak boleh negatif.'
+                min=0, max=2147483647,
+                message='Harga harus antara 0 dan 2.147.483.647 rupiah.'
             )
         ]
     )

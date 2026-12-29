@@ -45,7 +45,7 @@ def create_app(config_mode=None, *, local_db=None):
             raise RuntimeError('Jalankan mode lokal melalui python -m scripts.lokal.')
         from sqlalchemy.engine import URL
         app.config.update(
-            LOCAL_SQLITE=True,
+            LOCAL_SQLITE=True, LAPTOP=True,
             TRUSTED_HOSTS=['localhost', '127.0.0.1'],
             SQLALCHEMY_DATABASE_URI=URL.create('sqlite', database=str(local_db)),
             SQLALCHEMY_ENGINE_OPTIONS={'hide_parameters': True},
@@ -66,6 +66,8 @@ def create_app(config_mode=None, *, local_db=None):
             else:
                 install_tls_check()
     app.add_template_global(read_customer_private, name='private_field')
+    from app.services.couriers import tracking_url
+    app.add_template_global(tracking_url)
     login_manager.init_app(app)
     csrf.init_app(app)
     limiter.init_app(app)
@@ -102,6 +104,13 @@ def create_app(config_mode=None, *, local_db=None):
     from app.blueprints.errors.handlers import errors_bp
     from app.blueprints.cart import transfer as customer_transfer
     from app.blueprints.admin import transfer as admin_transfer
+    from app.blueprints.customer import orders as customer_orders
+    from app.services.order_deadlines import deadline, expire_due
+    app.add_template_global(deadline, 'proof_deadline')
+
+    @app.cli.command('expire-transfers')
+    def expire_transfers():
+        print(f'Pesanan kedaluwarsa: {expire_due()}')
 
     app.register_blueprint(shop_bp, url_prefix='/')
     app.register_blueprint(auth_bp, url_prefix='/auth')
@@ -188,6 +197,15 @@ def create_app(config_mode=None, *, local_db=None):
             and (current_user.role != 'customer' or not current_user.is_active)
         ):
             abort(403)
+
+    @app.before_request
+    def refresh_transfer_deadlines():
+        if not current_user.is_authenticated or not current_user.is_active:
+            return
+        if request.blueprint == 'admin' and request.method == 'GET' and current_user.role == 'admin':
+            expire_due()
+        elif request.endpoint in ('customer.my_profile', 'cart.transfer_detail', 'customer.cancel_order'):
+            expire_due(current_user.id)
 
     # Hindari membuat tabel otomatis pada deployment
     with app.app_context():

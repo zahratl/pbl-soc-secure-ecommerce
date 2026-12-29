@@ -62,12 +62,14 @@ def install_tls_check():
     event.listen(db.engine, 'connect', require_tls)
 
 
-def check_schema(*, allow_missing_transfer=False):
+def check_schema(*, allow_missing_transfer=False, allow_missing_rates=False):
     inspector = inspect(db.engine)
     tables = set(inspector.get_table_names())
     required = set(db.metadata.tables)
     if allow_missing_transfer:
         required.discard('manual_transfers')
+    if allow_missing_rates:
+        required.discard('shipping_rates')
     missing = required - tables
     if missing:
         raise RuntimeError('Tabel belum tersedia: ' + ', '.join(sorted(missing)))

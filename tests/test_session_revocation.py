@@ -120,3 +120,19 @@ def test_sesi_dengan_password_belum_berubah_tetap_valid(app):
 
     assert response.status_code == 302
     assert browser.get('/auth/login').status_code == 302
+
+def test_logout_post_menghapus_cookie_dan_kembali_ke_keranjang(app):
+    import re
+    browser = app.test_client()
+    response = browser.post('/auth/login?next=/cart/', data=dict(
+        email=EMAIL, password=OLD_PASSWORD, remember_me='y'))
+    assert response.location.endswith('/cart/')
+    assert browser.get_cookie('remember_token')
+    app.config['WTF_CSRF_ENABLED'] = True
+    assert browser.get('/auth/logout').status_code == 405
+    assert browser.post('/auth/logout').status_code == 400
+    html = browser.get('/customer/my-profile').text
+    token = re.search('name="csrf_token" value="([^"]+)"', html)[1]
+    assert browser.post('/auth/logout', data=dict(csrf_token=token)).status_code == 302
+    assert browser.get_cookie('remember_token') is None
+    assert browser.get('/customer/my-profile').status_code == 302

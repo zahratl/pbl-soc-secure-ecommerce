@@ -32,4 +32,6 @@ class ManualTransfer(db.Model):
             'review': 'Menunggu verifikasi',
             'rejected': 'Bukti ditolak',
             'approved': 'Lunas',
+            'expired': 'Kedaluwarsa',
+            'canceled': 'Dibatalkan',
         }[self.state]

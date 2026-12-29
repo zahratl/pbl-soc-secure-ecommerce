@@ -1,0 +1,66 @@
+{% extends 'admin/admin_base.html' %}
+{% block title %}Tarif Pengiriman · KURO WEAR{% endblock %}
+{% block extra_css %}
+<style>
+.rates{max-width:850px;margin:auto;color:#1a1b22}
+.rates h1{font-size:clamp(25px,3.4vw,34px);font-weight:750;letter-spacing:-1px}
+.rates h2{font-size:17px;font-weight:700}
+.rates p,.rates label,.rates .btn,.rates .form-control{font-size:14px}
+.rates p{color:#585f6b;line-height:1.65}
+.rates section{background:white;border:1px solid #e5e0d7;border-radius:12px;padding:clamp(16px,4vw,30px);margin:20px 0}
+.rates .form-control{min-height:45px}
+.rates .entry{display:grid;gap:12px;align-items:end;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) auto;padding:14px 0;border-top:1px solid #eee}
+.rates label{font-weight:600;display:block}
+.rates label input,.rates .input-group{margin-top:6px}
+.rates .remove{height:45px}
+.rates .save{background:#810000;color:white;padding:12px 25px;font-weight:600}
+@media(max-width:540px){.rates .entry{grid-template-columns:1fr auto}.entry label:first-child{grid-column:1/-1}.rates .save{width:100%}}
+</style>
+{% endblock %}
+{% block content %}
+{% macro entry(city='',fee='') %}
+<div class="entry">
+  <label>Kota tujuan<input class="form-control" name="city" maxlength="100" placeholder="Contoh Batam" value="{{ city }}" required></label>
+  <label>Tarif (Rp)<input class="form-control" type="number" name="fee" value="{{ fee }}" inputmode="numeric" min="0" max="10000000" required></label>
+  <button type="button" class="btn btn-outline-danger remove">Hapus</button>
+</div>
+{% endmacro %}
+<div class="rates">
+  <p class="small fw-semibold mb-2">PESANAN &nbsp; / &nbsp; PENGIRIMAN</p>
+  <h1>Tarif pengiriman</h1>
+  <p>Ongkir dihitung satu kali per pesanan berdasarkan kota pada alamat pembeli.</p>
+  <form method="post" action="{{ url_for('admin.shipping') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="version" value="{{ version }}">
+    <section>
+      <h2>Tarif umum</h2>
+      <p>Berlaku untuk semua kota di luar daftar tarif khusus. Isi 0 untuk gratis ongkir.</p>
+      <label for="baseFee">Biaya per pesanan</label>
+      <div class="input-group" style="max-width:320px"><span class="input-group-text">Rp</span>
+        <input id="baseFee" class="form-control" type="number" min="0" max="10000000" name="base_fee" required value="{{ base }}" inputmode="numeric">
+      </div>
+    </section>
+    <section>
+      <h2>Tarif khusus per kota</h2>
+      <p>Tarif ini menggantikan tarif umum. Batam dan Kota Batam dihitung sebagai kota yang sama.</p>
+      <div id="cities">{% for city, fee in rows %}{{ entry(city, fee) }}{% endfor %}</div>
+      <template id="city-row">{{ entry() }}</template>
+      <button type="button" id="add-city" class="btn btn-outline-dark mt-2">+ Tambah kota</button>
+    </section>
+    <div class="d-flex align-items-center justify-content-between gap-3 flex-wrap">
+      <p class="mb-0">Perubahan hanya berlaku untuk pesanan baru.</p>
+      <button type="submit" class="btn save">Simpan tarif</button>
+    </div>
+  </form>
+</div>
+<script>
+const cities = document.getElementById('cities');
+document.getElementById('add-city').addEventListener('click', () => {
+  cities.append(document.getElementById('city-row').content.cloneNode(true));
+  cities.lastElementChild.querySelector('input').focus();
+});
+cities.addEventListener('click', event => {
+  if (event.target.matches('.remove')) event.target.closest('.entry').remove();
+});
+</script>
+{% endblock %}

@@ -127,7 +127,7 @@
                                         {% endif %}
                                         <div class="kw-cart-product-variant">Warna: {{ item.color }} | Ukuran: {{ item.size }}</div>
                                         {% if item.collection %}<span class="kw-cart-product-label">{{ item.collection }}</span>{% endif %}
-                                        {% if not item.available %}<div class="kw-cart-unavailable">Produk atau stok tidak tersedia</div>{% endif %}
+                                        {% if not item.available %}<div class="kw-cart-unavailable">{{ 'Stok tersisa ' ~ item.stock ~ '. Klik tombol minus untuk menyesuaikan jumlah.' if item.can_reduce else 'Produk atau stok tidak tersedia' }}</div>{% endif %}
                                     </div>
                                     <div>
                                         <div class="kw-cart-price">{{ item.line_total_text }}</div>
@@ -138,7 +138,7 @@
                                 <div class="kw-cart-product-bottom">
                                     <form method="POST" action="{{ url_for('cart.update_quantity', item_id=item.id) }}" class="kw-cart-quantity">
                                         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                                        <button type="submit" name="delta" value="-1" class="kw-cart-qty-btn" aria-label="Kurangi jumlah {{ item.name }}" {% if item.quantity <= 1 or not item.available %}disabled{% endif %}>&minus;</button>
+                                        <button type="submit" name="delta" value="-1" class="kw-cart-qty-btn" aria-label="Kurangi jumlah {{ item.name }}" {% if not item.can_reduce %}disabled{% endif %}>&minus;</button>
                                         <input type="text" class="kw-cart-qty-value" value="{{ item.quantity }}" aria-label="Jumlah {{ item.name }}" readonly>
                                         <button type="submit" name="delta" value="1" class="kw-cart-qty-btn" aria-label="Tambah jumlah {{ item.name }}" {% if item.quantity >= item.stock or not item.available %}disabled{% endif %}>&plus;</button>
                                     </form>
@@ -231,7 +231,7 @@ document.addEventListener("DOMContentLoaded", () => {
         updateText("summary-subtotal", rupiah(selectedSubtotal));
         updateText("summary-grand-total", rupiah(selectedSubtotal));
         updateText("header-total-qty", `(${items.length} Produk, ${totalQuantity} Pcs)`);
-        updateText("select-all-count", items.length);
+        updateText("select-all-count", availableItems.length);
 
         if (checkAll) {
             checkAll.checked = availableItems.length > 0 && selected.length === availableItems.length;

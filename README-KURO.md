@@ -1,4 +1,4 @@
-> Untuk menjalankan toko di Windows dengan database lokal, ikuti [MULAI-DI-SINI.md](MULAI-DI-SINI.md).
+> Untuk laptop yang sudah memakai MySQL, ikuti [PANDUAN-UPDATE.md](PANDUAN-UPDATE.md). Panduan MULAI-DI-SINI.md digunakan untuk SQLite.
 
 # KURO • Versi database lab
 
@@ -25,7 +25,8 @@ Perintah cek hanya membaca database. Perintah memeriksa TLS, nama tabel dan kolo
 
 ### Menyiapkan tabel dan akun bila diperlukan
 
-* Bila **hanya** tabel manual_transfers yang belum ada, setelah backup minta pengelola menjalankan `python -m scripts.toko siapkan-transfer` memakai akun migrasi dengan hak CREATE. Pastikan tujuan benar dan masukkan nama database untuk mengonfirmasi. Tidak ada penghapusan tabel lama. Jalankan kembali `python -m scripts.toko cek` dengan akun layanan.
+* Bila tabel manual_transfers yang belum ada, setelah backup minta pengelola menjalankan `python -m scripts.toko siapkan-transfer` memakai akun migrasi dengan hak CREATE. Pastikan tujuan benar dan masukkan nama database untuk mengonfirmasi. Tidak ada penghapusan tabel lama. Jalankan kembali `python -m scripts.toko cek` dengan akun layanan.
+* Bila tabel shipping_rates belum ada, setelah pencadangan dan penyiapan manual_transfers, jalankan `python -m scripts.toko siapkan-ongkir` dengan akun migrasi. Ulangi `python -m scripts.toko cek` memakai akun aplikasi. Lihat PANDUAN-UPDATE.md untuk pengaturan tarif dan akses pemilik.
 * Jika sudah ada admin, gunakan akun tersebut. Jika belum ada satu pun admin, pengelola dapat menjalankan `python -m scripts.toko admin` pada host yang berwenang. Masukkan nama, email, dan kata sandi dua kali. Kata sandi minimal 12 karakter dengan huruf besar, huruf kecil, angka, dan simbol. Kata sandi tidak tampil di terminal. Perintah menolak menimpa admin, mengaktifkan kembali admin nonaktif, atau menaikkan hak akun pelanggan.
 * Isi TRANSFER_BANK, TRANSFER_ACCOUNT (hanya angka) dan TRANSFER_HOLDER di konfigurasi privat untuk menyediakan transfer manual. Checkout menyimpan tujuan rekening saat transaksi dibuat. Admin harus mencocokkan bukti dengan mutasi bank. Stok baru dikurangi saat pembayaran disetujui. Bukti terakhir disimpan terenkripsi di manual_transfers.
 
@@ -37,4 +38,4 @@ Periksa bahwa akun yang sama, data produk, foto, dan status pesanan masih tersed
 
 ## Batas rilis
 
-Paket ini ditujukan untuk peninjauan tim. Koneksi srv-db tim belum diverifikasi. Midtrans pada alur checkout lama masih memakai endpoint Sandbox, ongkir masih nol, dan resi masih berupa kode internal. Jangan memasukkan kunci Midtrans produksi atau menerima uang pelanggan pada versi ini. Tinjau perubahan tersebut secara terpisah sebelum membuka transaksi nyata.
+Uji koneksi srv-db serta deployment HTTPS di srv-web sebelum peluncuran. Transfer manual memerlukan pemeriksaan mutasi bank oleh admin. Midtrans hanya untuk Sandbox. Jangan gunakan kunci produksi. Ongkir mengikuti tarif yang ditetapkan admin. Resi berasal dari kurir dan status diubah admin secara manual.
