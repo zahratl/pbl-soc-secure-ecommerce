@@ -10,13 +10,14 @@ from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
 from urllib.parse import quote
 
-from flask import Blueprint, current_app, flash, jsonify, redirect, render_template, request, session, url_for
+from flask import Blueprint, abort, current_app, flash, jsonify, redirect, render_template, request, session, url_for
 from flask_login import current_user
 from sqlalchemy import update
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.extensions import csrf, db
 from app.models.cart import CartItem
+from app.models.shipping_rates import shipping_fee
 from app.models.customer_address import CustomerAddress, validate_address
 from app.models.customer_profile import CustomerProfile
 from app.models.order import Order, OrderItem
@@ -24,6 +25,7 @@ from app.models.payment import PaymentTransaction
 from app.models.product import Product, ProductVariant
 from app.models.shipment import OrderShipment
 from app.models.wishlist import WishlistItem
+from app.services.manual_transfer import destination
 from app.services.audit_logger import log_security_event
 from app.services.customer_encryption_reader import read_customer_private
 
@@ -114,23 +116,37 @@ def selected_cart_ids(raw, required=False):
 
     parts = raw.split(',')
 
-    if len(parts) > 100 or any(not part.isdigit() for part in parts):
+    if len(parts) > 100 or any(not part.isascii() or not part.isdigit() for part in parts):
         raise ValueError('ID produk yang dipilih tidak valid.')
 
     ids = list(dict.fromkeys(int(part) for part in parts))
 
-    if any(item_id <= 0 for item_id in ids):
+    if any(not 0 < item_id <= 2147483647 for item_id in ids):
         raise ValueError('ID produk tidak valid.')
 
     return ids
 
 
-def checkout_items(selected_ids=None):
+def selected_photo(product, color):
+    if product is None:
+        return ''
+    gallery = [path for path in (product.images or []) if isinstance(path, str) and path]
+    selected = [path for path in product.images_for_color(color) if path in gallery]
+    if selected:
+        return selected[0]
+    # Only general images can stand in for a variant with no assigned photo.
+    assigned = {path for v in product.variants for path in product.images_for_color(v.color_name)}
+    return next((path for path in gallery if path not in assigned), '')
+
+
+def checkout_items(selected_ids=None, *, lock=False):
     query = CartItem.query.filter_by(user_id=current_user.id)
 
     if selected_ids is not None:
         query = query.filter(CartItem.id.in_(selected_ids))
 
+    if lock:
+        query = query.with_for_update()
     records = query.order_by(CartItem.id.desc()).all()
 
     if not records or (
@@ -163,7 +179,7 @@ def checkout_items(selected_ids=None):
             )
 
         price = int(product.price)
-        path = (product.images or [None])[0]
+        path = selected_photo(product, record.color_name)
 
         image = (
             path if path and path.startswith(('https://', 'http://'))
@@ -193,6 +209,8 @@ def checkout_items(selected_ids=None):
             'stock': stock
         })
 
+    if sum(i['line_total'] for i in items) > 2147483647:
+        raise ValueError('Subtotal terlalu besar. Pisahkan pembelian menjadi beberapa pesanan.')
     return items
 
 
@@ -293,7 +311,10 @@ def order_age_seconds(order):
     return (datetime.now(timezone.utc) - created_at).total_seconds()
 
 
-def build_order(items, address, total, fingerprint):
+def stage_order(items, address, total, fingerprint):
+    subtotal = sum(item['line_total'] for item in items)
+    if not 0 < total <= 2147483647 or total < subtotal:
+        abort(400, 'Total terlalu besar. Pisahkan pembelian menjadi beberapa pesanan.')
     order = Order(
         order_number=(
             f'KW-{datetime.now():%Y%m%d%H%M%S}-'
@@ -306,8 +327,8 @@ def build_order(items, address, total, fingerprint):
         phone=address['phone'],
         city=address['city'],
         full_address=address['full_address'],
-        subtotal=total,
-        shipping_cost=0,
+        subtotal=subtotal,
+        shipping_cost=total - subtotal,
         total=total,
         payment_status='initiating',
         checkout_fingerprint=fingerprint
@@ -338,10 +359,12 @@ def build_order(items, address, total, fingerprint):
 
     db.session.add(order)
     db.session.flush()
-    db.session.add(OrderShipment(
-        order_id=order.id,
-        courier='JNE Express Reguler'
-    ))
+    db.session.add(OrderShipment(order_id=order.id))
+    return order, payment
+
+
+def build_order(items, address, total, fingerprint):
+    order, payment = stage_order(items, address, total, fingerprint)
     db.session.commit()
 
     log_security_event(
@@ -671,6 +694,8 @@ def get_verified_midtrans_status(order, server_key):
 
 
 def payment_credentials():
+    if current_app.config.get('LAPTOP') or current_app.config.get('MIDTRANS_IS_PRODUCTION'):
+        return '', ''
     server_key = (
         current_app.config.get('MIDTRANS_SERVER_KEY') or ''
     ).strip()
@@ -871,10 +896,7 @@ def view_cart():
                 int(product.price or 0)
                 if product else 0
             )
-            path = (
-                (product.images or [None])[0]
-                if product else None
-            )
+            path = selected_photo(product, record.color_name)
             image = (
                 path if path and path.startswith(('https://', 'http://'))
                 else url_for('static', filename=path) if path else ''
@@ -897,6 +919,7 @@ def view_cart():
                 'size': record.size,
                 'stock': stock,
                 'available': available,
+                'can_reduce': bool(product and product.status == 'published' and stock > 0 and record.quantity > 1),
                 'collection': (
                     product.collection_label or ''
                 ) if product else '',
@@ -1008,6 +1031,9 @@ def update_quantity(item_id):
         item.size
     )
     next_quantity = item.quantity + delta
+    if delta == -1 and variant and variant.stock and item.quantity > variant.stock:
+        next_quantity = variant.stock
+
 
     if (
         delta not in (-1, 1)
@@ -1085,10 +1111,8 @@ def move_to_wishlist(item_id):
         flash('Produk sudah tidak tersedia.', 'warning')
         return redirect(url_for('cart.view_cart'))
 
-    if db.session.get(
-        WishlistItem,
-        (current_user.id, item.product_id)
-    ) is None:
+    saved = db.session.get(WishlistItem, (current_user.id, item.product_id))
+    if saved is None:
         db.session.add(WishlistItem(
             user_id=current_user.id,
             product_id=item.product_id
@@ -1099,7 +1123,9 @@ def move_to_wishlist(item_id):
             'success'
         )
     else:
-        flash('Produk sudah ada di Wishlist.', 'info')
+        db.session.delete(saved)
+        db.session.commit()
+        flash('Produk dihapus dari Wishlist. Keranjang tetap sama.', 'info')
 
     return redirect(url_for('cart.view_cart'))
 
@@ -1117,14 +1143,21 @@ def checkout():
         return redirect(url_for('cart.view_cart'))
 
     subtotal = sum(item['line_total'] for item in items)
+    address = current_address()
+    fee = shipping_fee(address)
+    if subtotal + fee > 2147483647:
+        flash('Total termasuk ongkir terlalu besar. Pisahkan pembelian menjadi beberapa pesanan.', 'warning')
+        return redirect(url_for('cart.view_cart'))
 
     return render_template(
         'cart/checkout.html',
         items=items,
         subtotal=subtotal,
-        shipping_cost=0,
-        grand_total=subtotal,
-        address=current_address(),
+        manual_bank=destination(),
+        snap_available=all(payment_credentials()),
+        shipping_cost=fee,
+        grand_total=subtotal + fee,
+        address=address,
         selected_item_ids=','.join(
             str(item['id']) for item in items
         ),
@@ -1202,7 +1235,8 @@ def save_address():
     return jsonify({
         'status': 'success',
         'message': 'Alamat tersimpan di Profil dan Checkout.',
-        'address': current_address()
+        'address': current_address(),
+        'shipping_cost': shipping_fee(address_data)
     })
 
 
@@ -1221,7 +1255,8 @@ def payment_snap():
         flash(str(exc), 'warning')
         return redirect(url_for('cart.view_cart'))
 
-    if not current_address():
+    address = current_address()
+    if not address:
         flash(
             'Lengkapi alamat pengiriman sebelum membayar.',
             'warning'
@@ -1233,12 +1268,9 @@ def payment_snap():
             )
         )
 
-    total = sum(item['line_total'] for item in items)
-    fingerprint = pending_fingerprint(
-        items,
-        total,
-        current_address()
-    )
+    fee = shipping_fee(address)
+    total = sum(item['line_total'] for item in items) + fee
+    fingerprint = pending_fingerprint(items, total, address)
     matching_order = latest_matching_order(fingerprint)
 
     last_order_id = (
@@ -1254,6 +1286,7 @@ def payment_snap():
         'cart/payment_snap.html',
         items=items,
         grand_total=total,
+        shipping_cost=fee,
         selected_item_ids=','.join(map(str, ids)),
         midtrans_client_key=payment_credentials()[1],
         last_order_id=last_order_id,
@@ -1272,6 +1305,9 @@ def create_snap_token():
             'message': 'Silakan login sebagai customer.'
         }), 401
 
+    if not all(payment_credentials()):
+        return jsonify(status='error', message='Midtrans tidak tersedia. Kembali ke checkout.'), 503
+
     data = request.get_json(silent=True) or {}
 
     try:
@@ -1279,7 +1315,7 @@ def create_snap_token():
             data.get('items'),
             required=True
         )
-        items = checkout_items(ids)
+        items = checkout_items(ids, lock=True)
     except ValueError as exc:
         return jsonify({
             'status': 'error',
@@ -1294,7 +1330,10 @@ def create_snap_token():
             'message': 'Alamat pengiriman belum lengkap.'
         }), 400
 
-    total = sum(item['line_total'] for item in items)
+    fee = shipping_fee(address)
+    total = sum(item['line_total'] for item in items) + fee
+    if data.get('total') != total:
+        return jsonify(status='error', message='Total berubah. Kembali ke checkout dan cek ongkir terbaru.'), 409
     fingerprint = pending_fingerprint(items, total, address)
     existing_order = latest_matching_order(fingerprint)
 
@@ -1392,6 +1431,8 @@ def create_snap_token():
         for item in items
     ]
 
+    if fee:
+        details.append(dict(id='SHIPPING', name='Ongkos kirim', price=fee, quantity=1))
     token, error = request_midtrans_snap_token(
         order.order_number,
         total,
@@ -1490,7 +1531,7 @@ def payment_status():
 
     payment = latest_order_payment(order)
 
-    if payment is None:
+    if payment is None or payment.payment_type == 'manual_transfer':
         return jsonify({
             'message': 'Data pembayaran belum tersedia.'
         }), 404
@@ -1716,7 +1757,7 @@ def midtrans_notification():
 
     payment = latest_order_payment(order)
 
-    if payment is None:
+    if payment is None or payment.payment_type == 'manual_transfer':
         log_security_event(
             action='PAYMENT_NOTIFICATION_PAYMENT_NOT_FOUND',
             status='WARNING',

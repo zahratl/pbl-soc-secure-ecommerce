@@ -56,6 +56,13 @@
         .footer-links { display: flex; align-items: center; gap: 20px; }
         .footer-sep { color: #737373; font-size: 11px; }
 
+        .footer-links button {border:0;padding:5px 0;background:none;color:#585858;font:inherit;font-size:12px;cursor:pointer}
+        .footer-links button:hover {text-decoration:underline}
+        .portal-info {margin:auto;width:min(440px,90vw);border:0;padding:28px;color:#1a1b22;border-radius:10px;text-align:left}
+        .portal-info::backdrop {background:#15151b85}
+        .portal-info h2 {font-size:19px;margin-bottom:12px}
+        .portal-info p {font-size:14px;line-height:1.6;margin-bottom:18px}
+        .portal-info button {background:#181717;color:white;padding:10px 22px;border:none;border-radius:4px;cursor:pointer}
         /* Responsive */
         @media (max-width: 600px) {
             .admin-header, .admin-footer { padding: 18px 20px; }
@@ -71,7 +78,7 @@
     <!-- Header -->
     <header class="admin-header">
         <div class="header-content">
-            <div class="header-logo">LOGO</div>
+            <div class="header-logo">KURO</div>
             <div class="header-badge">ADMIN PORTAL</div>
         </div>
     </header>
@@ -135,13 +142,23 @@
         <div class="footer-content">
             <span class="footer-text">&copy; 2026 All rights reserved.</span>
             <div class="footer-links">
-                <a href="#">Kebijakan Privasi</a>
+                <button type="button" aria-haspopup="dialog" onclick="document.getElementById('login-data').showModal()">Privasi login</button>
                 <span class="footer-sep">|</span>
-                <a href="#">Syarat & Ketentuan</a>
+                <button type="button" aria-haspopup="dialog" onclick="document.getElementById('login-access').showModal()">Akses admin</button>
             </div>
         </div>
     </footer>
 
+    <dialog class="portal-info" id="login-data" aria-labelledby="login-data-title">
+        <h2 id="login-data-title">Privasi login</h2>
+        <p>KURO WEAR menggunakan cookie sesi untuk menjaga status login. Sistem mencatat waktu, hasil login, alamat IP, informasi browser dan identitas akun jika tersedia untuk pemeriksaan keamanan.</p>
+        <form method="dialog"><button>Tutup</button></form>
+    </dialog>
+    <dialog class="portal-info" id="login-access" aria-labelledby="login-access-title">
+        <h2 id="login-access-title">Akses admin</h2>
+        <p>Halaman ini hanya untuk akun admin aktif. Gunakan akun sendiri dan pilih Logout setelah selesai. Untuk bantuan akses, hubungi pemilik toko.</p>
+        <form method="dialog"><button>Tutup</button></form>
+    </dialog>
     <!-- Password Visibility -->
     <script>
         const toggleBtn = document.getElementById('togglePasswordBtn');

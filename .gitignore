@@ -66,3 +66,20 @@ app/static/uploads/
 
 *.tar
 *.tar.gz
+
+# Cadangan, kredensial dan paket distribusi
+*.pfx
+*.p12
+*.crt
+*.zip
+*.patch
+*.bak
+
+# Kredensial dan alat persiapan lokal
+.cloudflared/
+*.uuid
+akses.json
+kunci-lokal.json
+rekening-lokal.json
+UPDATE-KURO*.py
+SIAPKAN.py

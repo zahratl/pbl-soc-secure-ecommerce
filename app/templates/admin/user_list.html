@@ -94,7 +94,7 @@
         <div>
             <h1>Manajemen Akun</h1>
             <p class="users-subtitle">
-                Kelola akun Customer dan lihat daftar Administrator KURO WEAR.
+                Kelola akun pelanggan dan periksa akses administrator KURO WEAR.
             </p>
         </div>
 
@@ -117,6 +117,7 @@
         </a>
     </nav>
 
+    {% if can_manage_admin %}{% include 'admin/_add_admin.html' %}{% endif %}
     <section class="users-metrics" aria-label="Ringkasan akun">
         {% if tab == 'admin' %}
 
@@ -153,10 +154,10 @@
                 <i class="bi bi-eye"></i>
             </div>
             <strong class="users-metric-value" style="font-size:19px">
-                Baca Saja
+                {{ 'Pemilik' if can_manage_admin else 'Baca Saja' }}
             </strong>
             <div class="users-metric-desc">
-                Tidak dapat mengubah akun Admin
+                {{ 'Pilih ikon mata untuk mengatur status' if can_manage_admin else 'Hanya pemilik yang dapat mengubah admin' }}
             </div>
         </article>
 
@@ -441,7 +442,7 @@
             <header class="users-card-header">
                 <h2>Detail Akun Terpilih</h2>
                 <p class="users-subtitle">
-                    {{ 'Informasi administrator (baca saja)' if tab == 'admin' else 'Informasi singkat akun customer' }}
+                    {{ 'Informasi administrator' if tab == 'admin' else 'Informasi singkat akun customer' }}
                 </p>
             </header>
 
@@ -483,11 +484,22 @@
                     <span>{{ selected.created_at }}</span>
                 </div>
 
-                <p class="users-subtitle" style="margin-top:20px">
-                    Akun Admin hanya dapat dilihat.
-                    Perubahan akses administrator tidak tersedia
-                    di halaman ini.
-                </p>
+                {% if selected.id == current_user.id %}
+                <p class="users-subtitle mt-3">Ini akun kamu. Status sendiri tidak bisa diubah.</p>
+                {% elif can_manage_admin %}
+                <form class="mt-3" method="post" action="{{ url_for('admin.admin_status', user_id=selected.id) }}"
+                      onsubmit="return confirm('Ubah status administrator ini?')">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <input type="hidden" name="active" value="{{ '0' if selected.active else '1' }}">
+                    <label for="owner-check" class="small">Kata sandi kamu sebagai pemilik</label>
+                    <input id="owner-check" class="form-control my-2" type="password" name="owner_password" autocomplete="current-password" required>
+                    <button class="btn {{ 'btn-outline-danger' if selected.active else 'btn-dark' }} w-100" type="submit">
+                        {{ 'Nonaktifkan admin' if selected.active else 'Aktifkan admin' }}
+                    </button>
+                </form>
+                {% else %}
+                <p class="users-subtitle mt-3">Hanya pemilik toko yang dapat mengubah status admin.</p>
+                {% endif %}
 
                 {% else %}
                 <div class="users-detail-row">

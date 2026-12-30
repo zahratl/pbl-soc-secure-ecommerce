@@ -285,7 +285,7 @@ def register():
 
 # Logout
 
-@auth_bp.route('/logout')
+@auth_bp.post('/logout')
 @login_required
 def logout():
     role = current_user.role
@@ -298,8 +298,8 @@ def logout():
         details=f'Logout from role: {role}'
     )
 
-    logout_user()
     session.clear()
+    logout_user()
 
     flash('Anda telah keluar dari sistem.', 'info')
     endpoint = 'auth.admin_login' if role == 'admin' else 'auth.login'
@@ -352,10 +352,8 @@ def admin_login():
             flash('Akun administrator dinonaktifkan.', 'danger')
             return render_template('auth/admin_login.html', form=form)
 
-        if current_user.is_authenticated:
-            logout_user()
-
         session.clear()
+        logout_user()
         login_user(user, remember=False)
 
         log_security_event(
@@ -447,10 +445,8 @@ def reset_password(token):
             details='Password reset via verified email token'
         )
 
-        if current_user.is_authenticated:
-            logout_user()
-
         session.clear()
+        logout_user()
         flash('Password berhasil diperbarui. Silakan login menggunakan password baru.', 'success')
 
         endpoint = 'auth.admin_login' if user.role == 'admin' else 'auth.login'

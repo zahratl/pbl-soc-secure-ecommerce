@@ -1,0 +1,6 @@
+<form method="post" class="m-0" action="{{ url_for('customer.cancel_order', number=order.order_number) }}"
+      onsubmit="return confirm('Batalkan pesanan ini? Jika sudah transfer, pilih Batal dan unggah bukti. Pembatalan tidak mengembalikan dana.')">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="version" value="{{ order.transfer.version }}">
+    <button type="submit" class="btn btn-sm btn-outline-danger">Batalkan pesanan</button>
+</form>

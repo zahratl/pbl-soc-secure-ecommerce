@@ -103,7 +103,7 @@
         <div class="order-badges">
             <span class="order-badge {{ 'success' if order.payment_status == 'paid' else 'pending' }}">
                 <i class="bi bi-credit-card"></i>
-                {{ 'Lunas' if order.payment_status == 'paid' else order.payment_status|replace('_', ' ')|title }}
+                {{ order.transfer.label if order.transfer else 'Lunas' if order.payment_status == 'paid' else order.payment_status|replace('_', ' ')|title }}
             </span>
             <span class="order-badge {{ 'success' if order.fulfillment_status == 'completed' else 'progress' }}">
                 <i class="bi bi-box-seam"></i> {{ fulfillment_label }}
@@ -157,7 +157,9 @@
                     Status saat ini: <strong>{{ fulfillment_label }}</strong>
                 </div>
 
-                {% if order.payment_status != 'paid' %}
+                {% if order.payment_status in ['canceled', 'expired'] %}
+                <div class="order-notice">Pesanan ditutup. Tidak ada pengiriman yang perlu diproses.</div>
+                {% elif order.payment_status != 'paid' %}
                 <div class="order-notice warning">
                     Pesanan belum lunas. Admin belum bisa memproses pengiriman.
                 </div>
@@ -185,36 +187,30 @@
                     Pastikan produk, warna, ukuran, dan jumlah sudah sesuai sebelum melanjutkan proses pengiriman.
                 </p>
 
-                <div class="order-info mb-3">
-                    <div class="order-info-line">
-                        <span>Kurir dari Checkout</span>
-                        <strong>{{ shipment.courier if shipment and shipment.courier else jne_courier }}</strong>
+                <form class="order-form" method="POST" action="{{ url_for('admin.order_update', order_number=order.order_number) }}" onsubmit="return confirm('Paket sudah diserahkan kepada kurir dan nomor resi sudah benar?')">
+                    <div class="order-field">
+                        <label for="courier">KURIR PENGIRIMAN</label>
+                        <select id="courier" name="courier" class="form-select" required>
+                            <option value="">Pilih kurir</option>
+                            {% for name in couriers %}<option value="{{ name }}">{{ name }}</option>{% endfor %}
+                        </select>
                     </div>
-                    <div class="order-info-line">
-                        <span>Kode Pengiriman</span>
-                        <strong>Dibuat otomatis oleh KURO WEAR</strong>
+                    <div class="order-field">
+                        <label for="tracking_number">NOMOR RESI KURIR</label>
+                        <input id="tracking_number" name="tracking_number" autocomplete="off" required minlength="5" maxlength="40"
+                               placeholder="Masukkan nomor dari bukti pengiriman">
+                        <small>Pastikan resi benar sebelum disimpan. Pembeli akan melihatnya di riwayat pesanan.</small>
                     </div>
-                </div>
-
-                <div class="order-notice warning mb-3">
-                    <strong>Mode pengujian PBL</strong>
-                    <div>
-                        Kode pengiriman yang dibuat adalah kode simulasi internal, bukan resi JNE resmi dan tidak dapat dilacak melalui JNE.
-                        Status Dikirim akan diperbarui secara manual oleh Admin.
-                    </div>
-                </div>
-
-                <form class="order-form" method="POST" action="{{ url_for('admin.order_update', order_number=order.order_number) }}" onsubmit="return confirm('Buat kode simulasi pengiriman dan tandai pesanan Dikirim?')">
                     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                     <input type="hidden" name="action" value="shipped">
 
                     <div class="order-field">
-                        <label for="notes">CATATAN PENGIRIMAN (OPSIONAL)</label>
-                        <textarea id="notes" name="notes" maxlength="500" rows="3" placeholder="Catatan internal untuk proses pengiriman"></textarea>
+                        <label for="notes">CATATAN UNTUK PEMBELI (OPSIONAL)</label>
+                        <textarea id="notes" name="notes" maxlength="500" rows="3" placeholder="Catatan ini terlihat oleh pembeli"></textarea>
                     </div>
 
                     <button class="order-button" type="submit">
-                        <i class="bi bi-truck"></i> BUAT KODE PENGIRIMAN &amp; TANDAI DIKIRIM
+                        <i class="bi bi-truck"></i> SIMPAN RESI &amp; TANDAI DIKIRIM
                     </button>
                 </form>
 
@@ -224,10 +220,10 @@
                 <div class="order-info mb-4">
                     <div class="order-info-line">
                         <span>Kurir</span>
-                        <strong>{{ shipment.courier if shipment and shipment.courier else jne_courier }}</strong>
+                        <strong>{{ shipment.courier if shipment and shipment.courier else 'Belum dipilih' }}</strong>
                     </div>
                     <div class="order-info-line">
-                        <span>{{ 'Kode Simulasi Pengiriman' if is_simulation else 'Nomor Pengiriman' }}</span>
+                        <span>{{ 'Kode Simulasi Pengiriman' if is_simulation else 'Nomor Resi' }}</span>
                         <strong>{{ shipment.tracking_number if shipment and shipment.tracking_number else 'Belum tersedia' }}</strong>
                     </div>
                     <div class="order-info-line">
@@ -247,7 +243,7 @@
                 </div>
                 {% endif %}
 
-                <form method="POST" action="{{ url_for('admin.order_update', order_number=order.order_number) }}" onsubmit="return confirm('Pastikan pesanan telah dinyatakan diterima pada skenario pengujian. Tandai sebagai Selesai?')">
+                <form method="POST" action="{{ url_for('admin.order_update', order_number=order.order_number) }}" onsubmit="return confirm('Pembeli sudah menerima paket? Tandai pesanan selesai?')">
                     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                     <input type="hidden" name="action" value="completed">
                     <button class="order-button" type="submit">
@@ -265,10 +261,10 @@
                 <div class="order-info mt-3">
                     <div class="order-info-line">
                         <span>Kurir</span>
-                        <strong>{{ shipment.courier if shipment and shipment.courier else jne_courier }}</strong>
+                        <strong>{{ shipment.courier if shipment and shipment.courier else 'Belum dipilih' }}</strong>
                     </div>
                     <div class="order-info-line">
-                        <span>{{ 'Kode Simulasi Pengiriman' if is_simulation else 'Nomor Pengiriman' }}</span>
+                        <span>{{ 'Kode Simulasi Pengiriman' if is_simulation else 'Nomor Resi' }}</span>
                         <strong>{{ shipment.tracking_number if shipment and shipment.tracking_number else '-' }}</strong>
                     </div>
                     <div class="order-info-line">
@@ -386,7 +382,7 @@
                 <div class="order-info">
                     <div class="order-info-line">
                         <span>Status</span>
-                        <strong>{{ order.payment_status|replace('_', ' ')|title }}</strong>
+                        <strong>{{ order.transfer.label if order.transfer else order.payment_status|replace('_', ' ')|title }}</strong>
                     </div>
                     <div class="order-info-line">
                         <span>Total</span><strong>{{ rupiah(order.total) }}</strong>
@@ -399,12 +395,17 @@
                 {% for payment in payments %}
                 <div class="order-payment-entry">
                     <strong>Transaksi #{{ payment.id }}</strong>
+                    {% if payment.payment_type == 'manual_transfer' %}
+                    <small>Transfer manual · {{ order.transfer.label }}</small>
+                    <a class="d-block small" href="{{ url_for('admin.transfers', state=order.transfer.state, number=order.order_number) }}">Lihat verifikasi</a>
+                    {% else %}
                     <small>Status Midtrans: {{ payment.transaction_status }}</small>
                     <small>
                         Metode: {{ payment.payment_type or payment.selected_channel or '-' }}
                         {{ '(' ~ payment.bank|upper ~ ')' if payment.bank else '' }}
                     </small>
                     <small>ID Midtrans: {{ payment.midtrans_transaction_id or '-' }}</small>
+                    {% endif %}
                     <small>Nominal: {{ rupiah(payment.gross_amount) }}</small>
                     <small>Verifikasi: {{ format_date(payment.verified_at) }}</small>
                 </div>
@@ -415,7 +416,9 @@
                 <strong>KURO WEAR — Admin</strong>
                 <div>
                     Status pengiriman diperbarui tanpa mengubah pembayaran atau mengurangi stok kembali.
-                    Kode KW-INT merupakan simulasi dan bukan resi JNE resmi.
+                    {% if tracking_url(shipment) %}
+                    <a href="{{ tracking_url(shipment) }}" target="_blank" rel="noopener noreferrer">Buka situs kurir ↗</a>
+                    {% endif %}
                 </div>
             </div>
         </div>

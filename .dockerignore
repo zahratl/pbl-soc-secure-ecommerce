@@ -36,3 +36,11 @@ logs/
 
 # Backup lokal sebelum perubahan kode
 *.backup-*
+.cloudflared/
+*.uuid
+akses.json
+kunci-lokal.json
+rekening-lokal.json
+UPDATE-KURO*.py
+SIAPKAN.py
+*.patch

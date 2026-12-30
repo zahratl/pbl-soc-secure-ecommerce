@@ -3,7 +3,7 @@
 {% block title %}Profil Saya - KURO WEAR{% endblock %}
 {% block content %}
 
-{% set counts = namespace(created=0, payment=0, processing=0, shipped=0, completed=0) %}
+{% set counts = namespace(closed=0, created=0, payment=0, processing=0, shipped=0, completed=0) %}
 {% for order in orders %}
     {% if order.payment_status == 'paid' and order.fulfillment_status == 'completed' %}
         {% set counts.completed = counts.completed + 1 %}
@@ -11,7 +11,9 @@
         {% set counts.shipped = counts.shipped + 1 %}
     {% elif order.payment_status == 'paid' and order.fulfillment_status == 'processing' %}
         {% set counts.processing = counts.processing + 1 %}
-    {% elif order.payment_status in ['initiating', 'token_error', 'failed', 'expired', 'canceled'] %}
+    {% elif order.payment_status in ['expired', 'canceled'] %}
+        {% set counts.closed = counts.closed + 1 %}
+    {% elif order.payment_status in ['initiating', 'token_error', 'failed'] %}
         {% set counts.created = counts.created + 1 %}
     {% else %}
         {% set counts.payment = counts.payment + 1 %}
@@ -172,9 +174,10 @@
                     <a class="kwp-menu-link" href="{{ url_for('cart.view_cart') }}">
                         <i class="bi bi-handbag"></i> Keranjang Belanja
                     </a>
-                    <a class="kwp-menu-link logout" href="{{ url_for('auth.logout') }}">
-                        <i class="bi bi-box-arrow-right"></i> Logout
-                    </a>
+                    <form method="post" action="{{ url_for('auth.logout') }}">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <button type="submit" class="kwp-menu-link logout w-100 border-0 bg-transparent"><i class="bi bi-box-arrow-right"></i> Logout</button>
+                    </form>
                 </nav>
             </aside>
 
@@ -332,7 +335,7 @@
                                 <input class="kwp-input" id="postalCode" name="postal_code" inputmode="numeric"
                                        pattern="[0-9]{5}" maxlength="5"
                                        value="{{ address.postal_code if address and address.postal_code else '' }}" placeholder="Contoh: 29431">
-                                <span class="kwp-input-help">Diperlukan saat integrasi pengiriman JNE resmi.</span>
+                                <span class="kwp-input-help">Isi kode pos tujuan agar alamat lebih jelas.</span>
                             </div>
 
                             <div class="kwp-field" style="grid-column:1/-1">
@@ -351,6 +354,7 @@
                 </section>
 
                 <section id="orders-section" class="kwp-card kwp-section">
+                    {% include 'cart/_messages.html' %}
                     <div class="kwp-section-head">
                         <div>
                             <h2 class="kwp-section-title">Riwayat Pesanan</h2>
@@ -378,6 +382,9 @@
                         <button type="button" class="kwp-filter-btn" data-order-filter="completed" aria-pressed="false">
                             Selesai <span class="kwp-filter-count">{{ counts.completed }}</span>
                         </button>
+                        <button type="button" class="kwp-filter-btn" data-order-filter="closed" aria-pressed="false">
+                            Batal / Kedaluwarsa <span class="kwp-filter-count">{{ counts.closed }}</span>
+                        </button>
                     </div>
 
                     <p class="kwp-muted" id="kwpFilterDescription" style="margin-bottom:17px">
@@ -394,7 +401,9 @@
                             {% set order_stage = 'shipped' %}
                         {% elif order.payment_status == 'paid' and order.fulfillment_status == 'processing' %}
                             {% set order_stage = 'processing' %}
-                        {% elif order.payment_status in ['initiating', 'token_error', 'failed', 'expired', 'canceled'] %}
+                        {% elif order.payment_status in ['expired', 'canceled'] %}
+                            {% set order_stage = 'closed' %}
+                        {% elif order.payment_status in ['initiating', 'token_error', 'failed'] %}
                             {% set order_stage = 'created' %}
                         {% else %}
                             {% set order_stage = 'payment' %}
@@ -409,14 +418,30 @@
 
                                 <div class="kwp-order-badges">
                                     <span class="kwp-status {{ 'paid' if order.payment_status == 'paid' else 'failed' if order.payment_status in ['failed','expired','canceled','token_error'] else 'pending' }}">
-                                        {{ order_payment_label(order.payment_status) }}
+                                        {{ order.transfer.label if order.transfer else order_payment_label(order.payment_status) }}
                                     </span>
+                                    {% if order_stage != 'closed' %}
                                     <span class="kwp-status {{ 'completed' if order_stage == 'completed' else '' }}">
                                         {{ order_delivery_label(order) }}
                                     </span>
+                                    {% endif %}
                                 </div>
                             </div>
 
+                            {% if order_stage == 'closed' %}
+                            <p class="px-3 pt-3 small mb-0">Pesanan sudah ditutup. Jangan transfer. Jika sudah membayar, hubungi toko dengan nomor pesanan dan bukti bayar.</p>
+                            {% elif order.transfer %}
+                            <div class="px-3 py-2 small">
+                                {% if proof_deadline(order) %}
+                                <p class="mb-1">Batas unggah bukti <strong>{{ format_date(proof_deadline(order)) }}</strong></p>
+                                {% endif %}
+                                <a style="color:#810100;font-weight:700" href="{{ url_for('cart.transfer_detail', number=order.order_number) }}">
+                                    {{ 'Unggah bukti bayar' if order.transfer.state == 'awaiting' else 'Unggah ulang bukti' if order.transfer.state == 'rejected' else 'Lihat bukti bayar' }}
+                                    <i class="bi bi-arrow-right"></i>
+                                </a>
+                                {% if order.transfer.reason %}<p class="text-danger mt-2 text-break">{{ order.transfer.reason }}</p>{% endif %}
+                            </div>
+                            {% endif %}
                             <div class="kwp-order-body">
                                 {% for item in order.items %}
                                 {% set photo = item.image_path or '' %}
@@ -465,17 +490,22 @@
 
                                     <div>
                                         <span class="kwp-muted">Kurir</span>
-                                        <strong>{{ shipment.courier if shipment and shipment.courier else 'JNE Express Reguler (direncanakan)' }}</strong>
+                                        <strong>{{ shipment.courier if shipment and shipment.courier else 'Belum dipilih' }}</strong>
                                     </div>
 
                                     <div>
                                         <span class="kwp-muted">
                                             {{ 'Kode Simulasi Internal' if shipment and shipment.tracking_number and shipment.tracking_number.startswith('KW-INT-') else 'Nomor Resi' }}
                                         </span>
-                                        <strong>{{ shipment.tracking_number if shipment and shipment.tracking_number else 'Belum diterbitkan' }}</strong>
+                                        <strong style="overflow-wrap:anywhere">{{ shipment.tracking_number if shipment and shipment.tracking_number else 'Belum diterbitkan' }}</strong>
+                                        {% if tracking_url(shipment) %}
+                                        <a class="d-block small mt-1" target="_blank" rel="noopener noreferrer" href="{{ tracking_url(shipment) }}">Cek di situs kurir ↗</a>
+                                        <small>Salin nomor resi ke kolom pelacakan kurir.</small>
+                                        {% endif %}
                                     </div>
                                 </div>
 
+                                {% if order_stage != 'closed' %}
                                 <div class="kwp-progress">
                                     <p class="kwp-progress-title">Perkembangan Pesanan</p>
                                     <div class="kwp-progress-list">
@@ -514,8 +544,30 @@
                                     </div>
                                 </div>
 
+                                {% endif %}
+                                {% if order.payment_status == 'paid' or (order.transfer and order.transfer.state == 'awaiting') %}
+                                <div class="d-flex gap-2 align-items-center flex-wrap justify-content-end my-3">
+                                    {% if order.payment_status == 'paid' %}
+                                        {% if order.paid_at %}
+                                        <a class="btn btn-sm btn-outline-dark" href="{{ url_for('customer.order_invoice', number=order.order_number) }}">
+                                            <i class="bi bi-download me-1"></i> Unduh invoice PDF
+                                        </a>
+                                        {% endif %}
+                                        {% if order_stage == 'shipped' and shipment and shipment.shipped_at and order.stock_deducted_at %}
+                                        <form method="post" action="{{ url_for('customer.mark_received', number=order.order_number) }}"
+                                              class="m-0" onsubmit="return confirm('Paket sudah kamu terima dan periksa? Pesanan akan ditandai selesai.')">
+                                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                            <button type="submit" class="btn btn-sm btn-dark"><i class="bi bi-box-seam me-1"></i> Pesanan Diterima</button>
+                                        </form>
+                                        {% endif %}
+                                    {% else %}
+                                        {% include 'customer/_cancel_order.html' %}
+                                    {% endif %}
+                                </div>
+                                {% endif %}
                                 <details class="kwp-order-details">
                                     <summary>Lihat detail &amp; alamat pesanan</summary>
+                                    <p>Subtotal {{ rupiah(order.subtotal) }} · Ongkir {{ rupiah(order.shipping_cost) }}</p>
                                     <p>
                                         <strong>Alamat saat pemesanan:</strong>
                                         {{ private_field(order, 'recipient_name') }},
@@ -525,7 +577,7 @@
                                     </p>
                                     <p>
                                         <strong>Pembayaran:</strong>
-                                        {{ order_payment_label(order.payment_status) }}
+                                        {{ order.transfer.label if order.transfer else order_payment_label(order.payment_status) }}
                                         {% if order.paid_at %} · {{ format_date(order.paid_at) }}{% endif %}
                                     </p>
                                     {% if shipment and shipment.completed_at %}
@@ -576,6 +628,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     const descriptions = {
         all: 'Menampilkan seluruh pesananmu.',
+        closed: 'Pesanan yang dibatalkan atau melewati batas pembayaran.',
         created: 'Pesanan yang baru dibuat atau tidak berhasil melanjutkan pembayaran.',
         payment: 'Pesanan yang sedang menunggu pembayaran atau sudah lunas dan menunggu diproses.',
         processing: 'Pesanan yang sedang dikemas oleh Admin.',

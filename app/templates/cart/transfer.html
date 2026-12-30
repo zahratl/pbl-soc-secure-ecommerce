@@ -1,0 +1,128 @@
+{% extends 'base.html' %}
+{% block title %}Transfer bank · KURO WEAR{% endblock %}
+{% block content %}
+<style>
+.transfer {min-height:75vh;background:#f5f2eb;padding:clamp(20px,5vw,64px) 16px;color:#1a1b22;font-size:14px}
+.transfer-wrap {max-width:740px;margin:auto}
+.transfer-card {border:1px solid #e5e0d5;border-radius:8px;background:white;padding:clamp(18px,4vw,32px);margin:18px 0;overflow-wrap:anywhere}
+.transfer h1 {font-size:clamp(24px,4vw,32px);font-weight:750}
+.transfer h2 {font-size:17px;font-weight:700}
+.transfer a {color:#810100}
+.transfer button:not(.btn) {background:#810100;color:white;font-weight:600;border:none;border-radius:4px;padding:13px 18px}
+.transfer img {max-width:100%;max-height:350px;object-fit:contain}
+.transfer dt {color:#575e70;font-size:12px;font-weight:500}
+.transfer dd {font-size:17px;font-weight:650}
+</style>
+<main class="transfer">
+    <div class="transfer-wrap">
+        <a href="{{ url_for('customer.order_history') }}" class="small"><i class="bi bi-arrow-left"></i> Riwayat pesanan</a>
+        <h1 class="mt-4">Transfer bank manual</h1>
+        <div class="d-flex gap-2 flex-wrap align-items-center justify-content-between">
+            <span>{{ order.order_number }}</span>
+            <strong class="badge rounded-pill p-2 {{ 'text-bg-success' if transfer.state == 'approved' else 'text-bg-danger' if transfer.state == 'rejected' else 'text-bg-dark' }}">{{ transfer.label }}</strong>
+        </div>
+        {% include 'cart/_messages.html' %}
+        {% if transfer.state in ('expired', 'canceled') %}
+        <section class="transfer-card">
+            <h2>Pesanan sudah ditutup</h2>
+            <p>Jangan melakukan transfer untuk pesanan ini. Jika sudah membayar, hubungi toko dengan nomor pesanan dan bukti bayar. Jangan membayar ulang.</p>
+            <a href="{{ url_for('customer.order_history') }}">Kembali ke riwayat pesanan</a>
+        </section>
+        {% else %}
+        <section class="transfer-card">
+            <h2>{{ 'Rincian pembayaran' if transfer.uploaded_at else 'Transfer ke rekening berikut' }}</h2>
+            {% if proof_deadline(order) %}
+            <div class="alert alert-warning mt-3 mb-2">
+                Transfer dan unggah bukti sebelum <strong>{{ format_date(proof_deadline(order)) }}</strong>.
+                Setelah itu, pesanan kedaluwarsa jika belum ada bukti.
+                <span class="d-block mt-2 fw-semibold" id="paymentClock"></span>
+                <script>
+                (() => {
+                    const clock = document.getElementById('paymentClock');
+                    const end = Date.now() + ({{ remaining|int }} + 1) * 1000;
+                    function tick() {
+                        const left = Math.ceil((end - Date.now()) / 1000);
+                        if (left <= 0) {
+                            clock.textContent = 'Memeriksa status pembayaran…';
+                            window.location.reload();
+                            return;
+                        }
+                        const hms = [Math.floor(left/3600), Math.floor(left/60)%60, left%60];
+                        clock.textContent = 'Sisa waktu ' + hms.map(n => String(n).padStart(2,'0')).join(':');
+                        window.setTimeout(tick, 1000);
+                    }
+                    tick();
+                })();
+                </script>
+            </div>
+            {% endif %}
+            <dl class="row g-2 mt-2 mb-0">
+                <div class="col-sm-6"><dt>Bank</dt><dd>{{ transfer.bank }}</dd></div>
+                <div class="col-sm-6"><dt>Atas nama</dt><dd>{{ transfer.holder }}</dd></div>
+                <div class="col-sm-6"><dt>Nomor rekening</dt><dd>{{ transfer.account_number }}</dd></div>
+                <div class="col-sm-6"><dt>Total transfer</dt><dd>{{ rupiah(order.total) }}</dd></div>
+            </dl>
+            <details class="border-top pt-3 mt-2">
+                <summary>Rincian pesanan</summary>
+                {% for item in order.items %}
+                <div class="d-flex flex-wrap justify-content-between mt-2">
+                    <span>{{ item.quantity }} × {{ item.product_name }} · {{ item.color_name }} / {{ item.size }}</span>
+                    <strong>{{ rupiah(item.line_total) }}</strong>
+                </div>
+                {% endfor %}
+                <div class="d-flex justify-content-between border-top mt-3 pt-2"><span>Subtotal</span><strong>{{ rupiah(order.subtotal) }}</strong></div>
+                <div class="d-flex justify-content-between"><span>Ongkos kirim · {{ order.city }}</span><strong>{{ rupiah(order.shipping_cost) }}</strong></div>
+            </details>
+        </section>
+        <section class="transfer-card">
+            {% if transfer.state in ('awaiting','rejected') %}
+            <h2>{{ 'Unggah ulang bukti bayar' if transfer.reason else 'Unggah bukti bayar' }}</h2>
+            {% if transfer.reason %}
+            <div class="alert alert-danger"><strong>Alasan penolakan</strong><br>{{ transfer.reason }}</div>
+            <p>Jika sudah transfer, cukup kirim bukti yang diperbaiki. Jangan bayar dua kali.</p>
+            {% endif %}
+            <form method="post" enctype="multipart/form-data">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <input type="hidden" name="version" value="{{ transfer.version }}">
+                <label class="mb-2" for="proof">Pastikan nominal, tanggal, dan rekening tujuan terbaca. Tutupi saldo atau data lain yang tidak diperlukan.</label>
+                <input class="form-control" type="file" id="proof" name="proof" accept="image/png,image/jpeg" required>
+                <p class="form-text">JPG atau PNG · Maksimal 5 MB dan 16 megapiksel</p>
+                <img id="preview" class="mb-3" alt="Pratinjau bukti" hidden>
+                <button class="d-block w-100">Kirim untuk verifikasi</button>
+            </form>
+            <script>
+            const proofInput = document.getElementById('proof');
+            const preview = document.getElementById('preview');
+            proofInput.addEventListener('change', () => {
+                if (preview.src) URL.revokeObjectURL(preview.src);
+                const file = proofInput.files[0];
+                const valid = file && ['image/png','image/jpeg'].includes(file.type) && file.size <= 5242880;
+                proofInput.setCustomValidity(file && !valid ? 'Pilih JPG atau PNG hingga 5 MB.' : '');
+                preview.hidden = !valid;
+                if (valid) preview.src = URL.createObjectURL(file);
+                else if (file) proofInput.reportValidity();
+            });
+            </script>
+            {% if transfer.state == 'awaiting' %}
+            <div class="border-top mt-4 pt-3 d-flex align-items-center flex-wrap justify-content-between gap-2">
+                <small>Batalkan hanya jika kamu belum transfer.</small>
+                {% include 'customer/_cancel_order.html' %}
+            </div>
+            {% endif %}
+            {% elif transfer.state == 'review' %}
+            <h2>Bukti sudah diterima</h2>
+            <p>Selama verifikasi, batas waktu pembayaran tidak berlaku.</p>
+            <p>Admin akan mencocokkan bukti dengan mutasi rekening. Pantau hasilnya di riwayat pesanan.</p>
+            {% else %}
+            <h2>Pembayaran disetujui</h2>
+            {% if order.paid_at %}<a class="d-inline-block my-2" href="{{ url_for('customer.order_invoice', number=order.order_number) }}">Unduh invoice PDF</a>{% endif %}
+            <p>Pembayaranmu sudah lunas. Pantau pengiriman di riwayat pesanan.</p>
+            {% endif %}
+            {% if transfer.uploaded_at %}
+            <a class="d-inline-block mt-3" target="_blank" rel="noopener" href="{{ url_for('cart.transfer_image', number=order.order_number) }}">Lihat bukti yang dikirim ↗</a>
+            {% endif %}
+        </section>
+        {% endif %}
+    </div>
+</main>
+{% endblock %}

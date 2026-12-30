@@ -46,13 +46,16 @@
         </div>
         <div class="kw-filter-group">
             <div class="kw-filter-title">KATEGORI PRODUK</div>
-            {% for cat in categories %}
+            {% set filters = categories|map(attribute=0)|list %}
+            {% set labels = {'Outer': 'Outer & Coat', 'Skirts': 'Skirts (Rok)', 'Pants': 'Pants & Trousers', 'Shirts': 'Shirts (Kemeja)', 'Knit': 'Knit (Rajut)'} %}
+            {# Include published subcategories even when they have no silhouette card. #}
+            {% for name in (filters + (products|map(attribute='category')|list))|unique(case_sensitive=true) %}
             <div class="kw-checkbox-line">
                 <label class="kw-checkbox-label">
-                    <input type="checkbox" data-kw-category-checkbox value="{{ cat[0] }}" checked>
-                    <span>{% if cat[0] == 'Outer' %}Outer &amp; Coat{% elif cat[0] == 'Skirts' %}Skirts (Rok){% elif cat[0] == 'Pants' %}Pants &amp; Trousers{% elif cat[0] == 'Shirts' %}Shirts (Kemeja){% elif cat[0] == 'T-Shirts' %}T-Shirts{% endif %}</span>
+                    <input type="checkbox" data-kw-category-checkbox value="{{ name }}" checked>
+                    <span>{{ labels.get(name, name) }}</span>
                 </label>
-                <span class="kw-category-count">({{ products|selectattr('category', 'equalto', cat[0])|list|length }})</span>
+                <span class="kw-category-count">({{ products|selectattr('category', 'equalto', name)|list|length }})</span>
             </div>
             {% endfor %}
         </div>
@@ -95,7 +98,7 @@
 
         <div class="kw-product-grid" data-kw-grid>
             {% for p in products %}
-            <article class="kw-product-card" data-kw-product data-kw-id="{{ p.id }}" data-kw-category="{{ p.category }}" data-kw-gender="{{ p.gender }}" data-kw-price="{{ p.price }}" data-kw-sizes="{{ p.sizes|join(',') }}">
+            <article class="kw-product-card" data-kw-product data-kw-id="{{ p.id }}" data-kw-category="{{ p.category }}" data-kw-gender="{{ p.gender }}" data-kw-price="{{ p.price }}" data-kw-sizes="{{ p.variants|selectattr('stock', 'gt', 0)|map(attribute='size')|unique|join(',') }}">
                 <div class="kw-product-image">
                     <a href="{{ url_for('shop.product_detail', product_id=p.id) }}">
                         {% if p.image %}
@@ -105,9 +108,11 @@
                         {% endif %}
                     </a>
                     <span class="kw-product-tag">{{ p.category_badge }}</span>
+                    {% if not admin_preview %}
                     <button type="button" class="kw-heart" data-wishlist-product="{{ p.id }}" data-wishlist-url="{{ url_for('shop.wishlist_toggle', product_id=p.id) }}" data-csrf="{{ csrf_token() }}" data-login-url="{{ url_for('auth.login', next=request.path) }}" aria-pressed="{{ 'true' if p.wishlisted else 'false' }}" aria-label="{{ 'Hapus dari Wishlist' if p.wishlisted else 'Tambah ke Wishlist' }}" title="{{ 'Hapus dari Wishlist' if p.wishlisted else 'Tambah ke Wishlist' }}">
                         <i class="bi {{ 'bi-heart-fill text-danger' if p.wishlisted else 'bi-heart text-dark' }}"></i>
                     </button>
+                    {% endif %}
                 </div>
                 <div class="kw-product-body">
                     <div class="kw-product-stock">{{ p.gender_badge }}</div>

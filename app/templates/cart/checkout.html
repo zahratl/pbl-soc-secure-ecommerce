@@ -1,6 +1,7 @@
 {% extends 'base.html' %}
 {% block title %}Checkout - KURO WEAR{% endblock %}
 {% block content %}
+{% include 'cart/_messages.html' %}
 
 <style>
 .kw-checkout{min-height:70vh;padding:34px 18px 70px;background:#F5F2EB;color:#1A1B22}
@@ -49,6 +50,7 @@
 </style>
 
 <section class="kw-checkout" id="checkoutRoot"
+    data-subtotal="{{ subtotal }}"
     data-save-url="{{ url_for('cart.save_address') }}"
     data-payment-url="{{ url_for('cart.payment_snap') }}"
     data-items="{{ selected_item_ids }}"
@@ -108,12 +110,12 @@
 
                     <div class="kw-checkout-courier">
                         <div>
-                            <strong>JNE Express Reguler</strong>
+                            <strong>Pengiriman reguler</strong>
                             <div class="kw-checkout-muted">
-                                Layanan pengiriman pesanan
+                                Tarif toko per pesanan sesuai kota tujuan
                             </div>
                         </div>
-                        <span>Rp 0</span>
+                        <span data-shipping>{{ rupiah(shipping_cost) if address else 'Isi alamat' }}</span>
                     </div>
                 </div>
 
@@ -121,6 +123,12 @@
                 <div class="kw-checkout-card">
                     <h2>METODE PEMBAYARAN</h2>
 
+                    {% if not snap_available %}
+                    <p class="kw-checkout-muted mt-2 mb-0">
+                        {% if manual_bank %}Transfer manual ke {{ manual_bank.bank }}. Unggah bukti untuk verifikasi admin.
+                        {% else %}Pembayaran belum tersedia. Silakan hubungi toko.{% endif %}
+                    </p>
+                    {% else %}
                     <p class="kw-checkout-muted mt-2 mb-0">
                         Pilih metode pembayaran yang tersedia pada langkah berikutnya.
                     </p>
@@ -137,6 +145,7 @@
                         <i class="bi bi-shield-lock me-1"></i>
                         Pembayaran diproses melalui Midtrans.
                     </p>
+                    {% endif %}
                 </div>
             </div>
 
@@ -170,7 +179,7 @@
 
                 <div class="kw-checkout-row">
                     <span>Ongkos Kirim</span>
-                    <strong>Rp 0</strong>
+                    <strong data-shipping>{{ rupiah(shipping_cost) if address else 'Belum dihitung' }}</strong>
                 </div>
 
                 <div class="kw-checkout-row">
@@ -180,10 +189,31 @@
 
                 <div class="kw-checkout-total">
                     <span class="fw-bold">TOTAL PEMBAYARAN</span>
-                    <strong>{{ rupiah(grand_total) }}</strong>
+                    <strong id="orderTotal" aria-live="polite">{{ rupiah(grand_total) if address else 'Menunggu alamat' }}</strong>
                 </div>
 
-                <button type="button" class="kw-checkout-pay" id="proceedPayment">
+                <form action="{{ url_for('cart.start_transfer') }}" method="post" id="manualForm" class="mt-4">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <input type="hidden" name="items" value="{{ selected_item_ids }}">
+                    <input type="hidden" name="total" value="{{ grand_total }}">
+                    <fieldset class="small">
+                        <legend class="fw-bold small">METODE PEMBAYARAN</legend>
+                        {% if snap_available %}
+                        <label class="d-block border rounded p-3 mb-2">
+                            <input type="radio" name="method" value="snap" checked> Midtrans
+                            <span class="kw-checkout-muted d-block ms-3">QRIS, GoPay atau virtual account</span>
+                        </label>
+                        {% endif %}
+                        <label class="d-block border rounded p-3">
+                            <input type="radio" name="method" id="manualChoice" value="manual" {% if not manual_bank %}disabled{% elif not snap_available %}checked{% endif %}>
+                            Transfer bank manual
+                            <span class="kw-checkout-muted d-block ms-3">
+                                {% if manual_bank %}{{ manual_bank.bank }} · Unggah bukti dalam 24 jam setelah checkout{% else %}Belum tersedia{% endif %}
+                            </span>
+                        </label>
+                    </fieldset>
+                </form>
+                <button type="button" class="kw-checkout-pay" id="proceedPayment" {% if not snap_available and not manual_bank %}disabled{% endif %}>
                     <i class="bi bi-lock-fill me-1"></i>
                     LANJUT KE PEMBAYARAN
                     <i class="bi bi-arrow-right ms-1"></i>
@@ -228,8 +258,8 @@
                     </div>
 
                     <div class="kw-checkout-field">
-                        <label for="recipientCity">Kota / Kecamatan</label>
-                        <input id="recipientCity" maxlength="100" required
+                        <label for="recipientCity">Kota / Kabupaten</label>
+                        <input id="recipientCity" placeholder="Contoh Batam" maxlength="100" required
                                value="{{ address.city if address else '' }}">
                     </div>
 
@@ -298,6 +328,11 @@ document.addEventListener('DOMContentLoaded', () => {
             }
 
             const saved = result.address;
+            const total = Number(root.dataset.subtotal) + result.shipping_cost;
+            const money = value => 'Rp ' + value.toLocaleString('id-ID');
+            root.querySelectorAll('[data-shipping]').forEach(el => el.textContent = money(result.shipping_cost));
+            document.getElementById('orderTotal').textContent = money(total);
+            document.querySelector('#manualForm input[name="total"]').value = total;
 
             document.getElementById('addressRecipient').textContent = saved.recipient_name;
             document.getElementById('addressPhone').textContent = saved.phone;
@@ -343,6 +378,10 @@ document.addEventListener('DOMContentLoaded', () => {
             return;
         }
 
+        if (document.getElementById('manualChoice').checked) {
+            document.getElementById('manualForm').requestSubmit();
+            return;
+        }
         const url = new URL(root.dataset.paymentUrl, window.location.origin);
         url.searchParams.set('items', root.dataset.items);
         window.location.assign(url.toString());

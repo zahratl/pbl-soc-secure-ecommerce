@@ -1,0 +1,76 @@
+{% extends 'admin/admin_base.html' %}
+{% block title %}Verifikasi Pembayaran · KURO WEAR{% endblock %}
+{% block extra_css %}
+<style>
+.proofs {max-width:1060px;font-size:14px;margin:auto}
+.proofs h1 {font-size:26px;font-weight:750}
+.proofs nav {display:flex;flex-wrap:wrap;gap:8px;margin:22px 0}
+.proofs nav a {border:1px solid #dad6cf;background:white;color:#383338;font-weight:600;text-decoration:none;font-size:12px;padding:9px 14px;border-radius:30px}
+.proofs nav a[aria-current] {background:#1a1b22;color:white;border-color:#1a1b22}
+.proofs article {border:1px solid #e5e0d5;border-radius:8px;background:white;padding:clamp(14px,3vw,26px);margin:16px 0;overflow-wrap:anywhere}
+.proofs a {color:#810100}
+.proof-grid {display:grid;grid-template-columns: minmax(0, 1fr) minmax(0,1fr);gap:24px}
+.proof-grid img {width:100%;height:270px;object-fit:contain;background:#f5f2eb}
+@media(max-width:950px){.proof-grid{grid-template-columns:1fr}}
+</style>
+{% endblock %}
+{% block content %}
+<section class="proofs">
+    <h1>Verifikasi pembayaran</h1>
+    <p class="text-secondary">Cocokkan nominal, tanggal, dan rekening tujuan dengan mutasi bank sebelum menyetujui transfer.</p>
+    <nav aria-label="Filter status">
+        {% for key, label in [('review','Menunggu verifikasi'), ('approved','Disetujui'), ('rejected','Ditolak'), ('awaiting','Belum diunggah'), ('expired','Kedaluwarsa'), ('canceled','Dibatalkan'), ('all','Semua')] %}
+        <a href="{{ url_for('admin.transfers', state=key) }}" {% if key == state %}aria-current="page"{% endif %}>{{ label }}</a>
+        {% endfor %}
+    </nav>
+    {% if number %}<a href="{{ url_for('admin.transfers') }}">← Kembali ke antrean</a>{% endif %}
+    {% for t in page.items %}
+    {% set order = t.order %}
+    <article>
+        <div class="d-flex justify-content-between align-items-start flex-wrap gap-2 mb-3">
+            <div>
+                <a class="fw-bold" href="{{ url_for('admin.order_detail', order_number=order.order_number) }}">{{ order.order_number }}</a>
+                <div class="mt-1">{{ order.customer_name }} · {{ order.customer_email }}</div>
+            </div>
+            <span class="badge text-bg-light p-2">{{ t.label }}</span>
+        </div>
+        <div class="proof-grid border-top pt-3">
+            {% if t.uploaded_at %}
+            {% set image = url_for('admin.transfer_image', order_id=t.order_id, v=t.version) %}
+            <a target="_blank" rel="noopener" href="{{ image }}">
+                <img loading="lazy" src="{{ image }}" alt="Bukti transfer {{ order.order_number }}">
+                <span class="d-block small mt-2">Buka ukuran penuh ↗</span>
+            </a>
+            {% endif %}
+            <div>
+                <strong class="fs-5">{{ rupiah(order.total) }}</strong>
+                <p class="mt-2 mb-2">{{ t.bank }} · {{ t.account_number }}<br>{{ t.holder }}</p>
+                {% if proof_deadline(order) %}<p class="small">Batas unggah {{ date_text(proof_deadline(order)) }}</p>{% endif %}
+                {% if t.uploaded_at %}<p class="text-secondary small">Diunggah {{ date_text(t.uploaded_at) }}</p>{% endif %}
+                {% if t.state == 'review' %}
+                <form method="post" action="{{ url_for('admin.transfer_decision', order_id=t.order_id) }}">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <input type="hidden" name="version" value="{{ t.version }}">
+                    <label class="small mb-1" for="reason-{{ t.order_id }}">Alasan jika ditolak (terlihat oleh pelanggan)</label>
+                    <textarea class="form-control small mb-3" id="reason-{{ t.order_id }}" name="reason" maxlength="400" required rows="2"></textarea>
+                    <div class="d-flex flex-wrap gap-2">
+                        <button class="btn btn-dark btn-sm" name="action" value="approve" formnovalidate onclick="return confirm('Dana sudah masuk dan nominal sesuai?')">Setujui pembayaran</button>
+                        <button class="btn btn-outline-danger btn-sm" name="action" value="reject">Tolak bukti</button>
+                    </div>
+                </form>
+                {% elif t.reviewed_at %}
+                <p class="small">Diperiksa admin #{{ t.reviewer_id }} · {{ date_text(t.reviewed_at) }}</p>
+                {% if t.reason %}<p class="text-danger">{{ t.reason }}</p>{% endif %}
+                {% endif %}
+            </div>
+        </div>
+    </article>
+    {% else %}
+    <article class="text-center text-secondary p-5">Tidak ada transfer pada filter ini.</article>
+    {% endfor %}
+    <div class="d-flex gap-4">
+        {% if page.has_prev %}<a href="{{ url_for('admin.transfers', state=state, page=page.prev_num) }}">← Sebelumnya</a>{% endif %}
+        {% if page.has_next %}<a href="{{ url_for('admin.transfers', state=state, page=page.next_num) }}">Berikutnya →</a>{% endif %}
+    </div>
+</section>
+{% endblock %}

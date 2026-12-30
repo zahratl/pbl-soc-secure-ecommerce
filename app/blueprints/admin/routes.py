@@ -15,12 +15,14 @@ from flask import (
 from flask_login import current_user, login_required
 from flask_wtf import FlaskForm
 from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import selectinload
 
 from app.extensions import db
 from app.models.customer_address import CustomerAddress
 from app.models.customer_profile import CustomerProfile
-from app.models.order import Order
+from app.models.order import Order, OrderItem
 from app.models.payment import PaymentTransaction
+from app.models.manual_transfer import ManualTransfer
 from app.models.product import Product, ProductVariant
 from app.models.user import User
 from app.services.audit_logger import log_security_event
@@ -29,6 +31,11 @@ from .forms import ProductForm, SIZES, parse_variants
 
 
 admin_bp = Blueprint('admin', __name__, url_prefix='/admin')
+
+
+@admin_bp.context_processor
+def verification_queue():
+    return {'awaiting_review_count': ManualTransfer.query.filter_by(state='review').count()}
 
 
 @admin_bp.route('/dashboard')
@@ -93,6 +100,8 @@ def _order_date(value):
 
 
 def _order_payment_view(order):
+    if order.payment_status == 'pending' and order.transfer:
+        return order.transfer.label, 'failed' if order.transfer.state == 'rejected' else 'pending'
     states = {
         'initiating': ('Membuat Pembayaran', 'pending'),
         'pending': ('Menunggu Pembayaran', 'pending'),
@@ -109,6 +118,8 @@ def _order_payment_view(order):
 
 
 def _order_fulfillment_view(order):
+    if order.payment_status in ('expired', 'canceled'):
+        return 'Pesanan ditutup', 'neutral'
     if order.fulfillment_status == 'processing':
         return 'Sedang Dikemas', 'progress'
     if order.fulfillment_status == 'shipped':
@@ -124,6 +135,7 @@ def _order_fulfillment_view(order):
 
 def _payment_method_view(payment):
     names = {
+        'manual_transfer': 'Transfer manual',
         'bank_transfer': 'Bank Virtual Account',
         'gopay': 'GoPay',
         'qris': 'QRIS',
@@ -145,12 +157,17 @@ def _payment_transaction_view(payment):
     statuses = {
         'initiating': ('Membuat Pembayaran', 'pending'),
         'pending': ('Pending', 'pending'),
+        'review': ('Menunggu verifikasi', 'pending'),
+        'approved': ('Disetujui', 'success'),
+        'rejected': ('Bukti ditolak', 'failed'),
         'settlement': ('Settlement', 'success'),
         'capture': ('Capture', 'success'),
         'authorize': ('Authorize', 'pending'),
         'token_error': ('Token Error', 'failed'),
         'deny': ('Ditolak', 'failed'),
         'failure': ('Gagal', 'failed'),
+        'expired': ('Kedaluwarsa', 'failed'),
+        'canceled': ('Dibatalkan', 'failed'),
         'expire': ('Kedaluwarsa', 'failed'),
         'cancel': ('Dibatalkan', 'failed'),
         'refund': ('Refund', 'neutral'),
@@ -171,6 +188,7 @@ def orders_index():
             ('', 'Semua Status'),
             ('pending_payment', 'Menunggu Pembayaran'),
             ('processing', 'Perlu Diproses'),
+            ('packing', 'Sedang Dikemas'),
             ('shipped', 'Dikirim'),
             ('completed', 'Selesai'),
             ('cancelled', 'Dibatalkan'),
@@ -180,6 +198,9 @@ def orders_index():
             ('', 'Semua Status'),
             ('initiating', 'Membuat Pembayaran'),
             ('pending', 'Pending'),
+            ('review', 'Menunggu verifikasi'),
+            ('rejected', 'Bukti ditolak'),
+            ('approved', 'Disetujui'),
             ('settlement', 'Settlement'),
             ('capture', 'Capture'),
             ('token_error', 'Token Error'),
@@ -195,7 +216,7 @@ def orders_index():
     if view not in filters or status not in {value for value, _ in filters[view]}:
         abort(400)
 
-    all_orders = Order.query.order_by(Order.id.desc()).all()
+    all_orders = Order.query.options(selectinload(Order.transfer)).order_by(Order.id.desc()).all()
     all_transactions = PaymentTransaction.query.order_by(PaymentTransaction.id.desc()).all()
 
     metrics = [
@@ -244,6 +265,8 @@ def orders_index():
             and order.fulfillment_status == 'unfulfilled'
         ):
             continue
+        if status == 'packing' and order.fulfillment_status != 'processing':
+            continue
         if status in ('shipped', 'completed') and order.fulfillment_status != status:
             continue
         if status == 'cancelled' and order.payment_status not in ('canceled', 'cancelled', 'expired', 'failed'):
@@ -276,15 +299,17 @@ def orders_index():
     transactions = []
     for payment in all_transactions:
         order = payment.order
-        if status and payment.transaction_status != status:
+        matching_states = {'expire': ('expire', 'expired'), 'cancel': ('cancel', 'canceled')}
+        if status and payment.transaction_status not in matching_states.get(status, (status,)):
             continue
         order_email = read_customer_private(order, 'customer_email') or ''
-        if search.casefold() not in f'{payment.midtrans_transaction_id or ""} {order.order_number} {order_email}'.casefold():
+        transaction_id = payment.midtrans_transaction_id or f'LOCAL-{payment.id}'
+        if search.casefold() not in f'{transaction_id} {order.order_number} {order_email}'.casefold():
             continue
 
         status_label, status_style = _payment_transaction_view(payment)
         transactions.append({
-            'transaction_id': payment.midtrans_transaction_id or f'LOCAL-{payment.id}',
+            'transaction_id': transaction_id,
             'order_number': order.order_number,
             'created_at_text': _order_date(payment.created_at),
             'method': _payment_method_view(payment),
@@ -615,6 +640,18 @@ def _save_product(form, product=None):
             for field, value in item.items():
                 setattr(variant, field, value)
 
+    # Do not invalidate a checked-out variant before the payment decision.
+    if existing:
+        with db.session.no_autoflush:
+            reserved = OrderItem.query.join(Order).filter(
+                OrderItem.variant_id.in_([v.id for v in existing.values()]),
+                Order.payment_status.in_(['initiating', 'pending'])
+            ).first()
+        if reserved:
+            db.session.rollback()
+            _remove_photos(new_photos)
+            flash('Varian masih dipakai pesanan yang menunggu pembayaran. Pertahankan warna dan ukurannya.', 'warning')
+            return redirect(url_for('admin.product_edit', product_id=product.id))
     for obsolete in existing.values():
         product.variants.remove(obsolete)
 
@@ -686,6 +723,13 @@ def product_delete(product_id):
         abort(400)
 
     product = db.get_or_404(Product, product_id)
+    linked = OrderItem.query.join(Order).filter(
+        OrderItem.product_id == product.id,
+        Order.payment_status.notin_(['canceled', 'expired', 'failed', 'token_error'])
+    ).first()
+    if linked:
+        flash('Produk masih terhubung ke pesanan. Simpan sebagai draft untuk menariknya dari katalog dan menjaga riwayat.', 'warning')
+        return redirect(url_for('admin.products'))
     product_sku = product.sku
     photos = list(product.images or [])
     db.session.delete(product)
@@ -801,6 +845,7 @@ def users_index():
 
     return render_template(
         'admin/user_list.html',
+        can_manage_admin=tab == 'admin' and access.is_owner(),
         tab=tab,
         rows=rows,
         selected=selected,
@@ -969,3 +1014,4 @@ def users_export():
 from . import order_management
 from . import review_management
 from . import dashboard_data
+from . import shipping, access

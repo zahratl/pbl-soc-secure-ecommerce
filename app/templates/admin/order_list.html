@@ -197,7 +197,7 @@
                             <div class="orders-empty">
                                 <div class="orders-empty-icon"><i class="bi bi-receipt"></i></div>
                                 <h3>Belum ada data transaksi</h3>
-                                <p>Riwayat transaksi Midtrans akan ditampilkan setelah pembayaran dicatat dan statusnya diverifikasi oleh backend.</p>
+                                <p>Transaksi Midtrans dan transfer manual akan muncul setelah pesanan dibuat.</p>
                             </div>
                         </td>
                     </tr>
@@ -217,7 +217,7 @@
             <h3>Alur Pengelolaan Pesanan</h3>
             <div class="orders-step">
                 <div class="orders-step-icon"><i class="bi bi-credit-card"></i></div>
-                <div><strong>1. Konfirmasi Pembayaran</strong><p>Periksa hasil verifikasi transaksi dari payment gateway sebelum memproses pesanan.</p></div>
+                <div><strong>1. Konfirmasi Pembayaran</strong><p>Periksa status Midtrans atau verifikasi bukti transfer sebelum memproses pesanan.</p></div>
             </div>
             <div class="orders-step">
                 <div class="orders-step-icon"><i class="bi bi-box-seam"></i></div>
@@ -236,7 +236,7 @@
         <aside class="orders-info-card">
             <h3><i class="bi bi-info-circle me-2"></i>Informasi Transaksi</h3>
             <div class="orders-notice">
-                Halaman ini merupakan frontend awal. Pencatatan pesanan, sinkronisasi status pembayaran Midtrans, pengelolaan resi, refund, dan ekspor laporan akan diaktifkan setelah backend transaksi tersedia.
+                Midtrans memverifikasi pembayaran secara otomatis. Untuk transfer manual, buka <a href="{{ url_for('admin.transfers') }}">Verifikasi Pembayaran</a> dan cocokkan dengan mutasi rekening toko.
             </div>
             <p class="mt-3 mb-0" style="font-size:11px; line-height:1.8; color:#858585;">
                 Status pembayaran dan status pengiriman disimpan secara terpisah agar pesanan yang belum berhasil dibayar tidak otomatis dianggap siap dikirim.

@@ -1,4 +1,4 @@
-import secrets
+import re
 from datetime import datetime, timedelta, timezone
 
 from flask import abort, current_app, flash, redirect, render_template, request, url_for
@@ -8,6 +8,7 @@ from sqlalchemy import update
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.extensions import db
+from app.services.couriers import TRACKING
 from app.models.order import Order
 from app.models.shipment import OrderShipment
 from app.services.audit_logger import log_security_event
@@ -15,7 +16,7 @@ from .routes import admin_bp, admin_only
 
 
 WIB = timezone(timedelta(hours=7))
-JNE_COURIER = 'JNE Express Reguler'
+
 
 
 def format_order_date(value):
@@ -31,6 +32,8 @@ def format_order_price(amount):
 
 
 def fulfillment_description(order):
+    if order.payment_status in ('canceled', 'expired'):
+        return 'Pesanan ditutup'
     if order.payment_status != 'paid':
         return 'Menunggu Pembayaran'
     if order.stock_deducted_at is None or order.fulfillment_status == 'stock_issue':
@@ -41,11 +44,6 @@ def fulfillment_description(order):
         'shipped': 'Dikirim',
         'completed': 'Selesai'
     }.get(order.fulfillment_status, 'Belum Diproses')
-
-
-def generate_internal_reference(order):
-    date_code = datetime.now(WIB).strftime('%Y%m%d')
-    return f'KW-INT-{date_code}-{order.id:06d}-{secrets.token_hex(5).upper()}'
 
 
 @admin_bp.route('/orders/<string:order_number>', methods=['GET'])
@@ -66,7 +64,7 @@ def order_detail(order_number):
         fulfillment_label=fulfillment_description(order),
         format_date=format_order_date,
         rupiah=format_order_price,
-        jne_courier=JNE_COURIER
+        couriers=TRACKING
     )
 
 
@@ -101,6 +99,15 @@ def order_update(order_number):
         flash('Urutan status tidak sesuai. Refresh halaman dan periksa kembali pesanan.', 'warning')
         return redirect(target)
 
+    if action == 'shipped':
+        courier = request.form.get('courier', '').strip()
+        tracking = request.form.get('tracking_number', '').strip().upper()
+        if courier not in TRACKING or not re.fullmatch(r'[A-Z0-9][A-Z0-9-]{4,39}', tracking) or tracking.startswith('KW-INT-'):
+            flash('Pilih kurir dan masukkan nomor resi dari kurir (5–40 huruf, angka atau tanda hubung).', 'warning')
+            return redirect(target)
+        if OrderShipment.query.filter_by(courier=courier, tracking_number=tracking).first():
+            flash('Resi ini sudah digunakan untuk pesanan lain. Periksa kembali.', 'warning')
+            return redirect(target)
     notes = (request.form.get('notes') or '').strip() if action == 'shipped' else ''
     if len(notes) > 500:
         flash('Catatan pengiriman maksimal 500 karakter.', 'warning')
@@ -132,12 +139,11 @@ def order_update(order_number):
             db.session.add(shipment)
 
         if action == 'processing':
-            shipment.courier = JNE_COURIER
             shipment.processing_at = shipment.processing_at or now
 
         elif action == 'shipped':
-            shipment.courier = JNE_COURIER
-            shipment.tracking_number = generate_internal_reference(order)
+            shipment.courier = courier
+            shipment.tracking_number = tracking
             shipment.notes = notes or None
             shipment.shipped_at = now
 
@@ -168,8 +174,8 @@ def order_update(order_number):
 
     messages = {
         'processing': 'Pesanan berhasil masuk ke proses pengemasan.',
-        'shipped': 'Pengiriman simulasi JNE dicatat dan kode internal otomatis berhasil dibuat.',
-        'completed': 'Pesanan simulasi berhasil ditandai Selesai.'
+        'shipped': 'Kurir dan nomor resi tersimpan. Pesanan ditandai dikirim.',
+        'completed': 'Pesanan berhasil ditandai selesai.'
     }
 
     current_app.logger.info(
